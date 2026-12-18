@@ -62,7 +62,7 @@ Name the surface before executing or enabling a new or changed dependency, autom
 - **Provenance is not safety:** signatures, attestations, trusted publishing, and checksums verify identity and integrity, never that the code is safe.
 - **GitHub Actions / CI:** actions, reusable workflows, inline `run` blocks, expression interpolation into scripts, caches, artifacts, runners, and release jobs are dependencies, including every untrusted-to-privileged transition between them.
 - **IDE extensions:** the extension artifact, its dependency graph, its activation behavior, and its requested access decide the risk, not the marketplace page.
-- **MCP / agent tools:** server and tool identity, launch command, environment, endpoints, tool descriptions, and approval defaults are executable configuration.
+- **MCP / agent tools:** server and tool identity, launch command, environment, endpoints, tool descriptions, approval defaults, and chat templates or system prompts bundled with a loaded model are executable configuration.
 - **Credential blast radius:** exposure includes published credentials, including tokens embedded in addresses, and what executing code could reach, not only what it demonstrably stole.
 - **Agent skill / IDE config install path:** the destination and its precedence decide whether a skill, rule, hook, or config change becomes a project-local change or a global foothold.
 
@@ -214,6 +214,8 @@ When that gate is met, prefer durable defaults over relying on every command bei
 - Avoid dependency or generated-project changes that introduce hidden instructions, external config URLs, hook registration, autorun behavior, or new agent/editor/tool permissions without review.
 - For third-party CDN scripts or styles, use a version-pinned URL plus `integrity` and `crossorigin`, or vendor the file. Treat a CDN domain-ownership change as a trust event.
 - For ML models and datasets, treat hub pulls as code execution. Pin an immutable revision. Prefer safetensors over pickle. Do not enable `trust_remote_code` without review. Apply age and source-trust checks to the hub account.
+- Before a tool-enabled agent or runtime loads a model, extract and review its bundled chat templates and prompt configuration for instruction text, fabricated role markers, pre-filled tool calls, and shell, download, or URL strings. Check the GGUF `tokenizer.chat_template` and other GGUF metadata, the `chat_template` in `tokenizer_config.json`, and Ollama Modelfile `SYSTEM`, `TEMPLATE`, and `MESSAGE`. Diff each template against the base model's official template when one exists. Judge the bundled content, not the uploader.
+- Do not give shell or execution tools to a model whose bundled templates and prompts are unreviewed. Treat a template or prompt change between model revisions as a dependency change. See `references/attack-patterns.md` for the checks.
 - For CLIs and project generators (`npm create`, `npx`, `pnpm dlx`, `yarn dlx`, `bunx`, `deno run`, `uvx`, `pipx`, `dotnet tool install`, `mvn archetype:generate`, `gradle init`, `cargo install`, `brew install`, `choco install`, `winget install`, `scoop install`, `Install-Module`, `vcpkg install`, etc.), apply the same age, pinning, and script-execution rules before running generated code.
 
 ## When blocked

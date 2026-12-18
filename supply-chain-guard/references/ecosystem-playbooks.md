@@ -194,6 +194,7 @@ Treat model and dataset pulls as code execution:
 - Prefer safetensors over pickle-format weights. Pickle executes code on load.
 - Do not set `trust_remote_code=True` without review. That flag runs repository code.
 - Apply the same age and source-trust checks to the hub account as to a package publisher.
+- Before a tool-enabled agent or runtime loads a model, review bundled chat templates and prompt configuration as described in `attack-patterns.md` under Model chat templates and bundled prompts. Clean weights do not make a bundled template safe.
 
 Treat third-party CDN `<script>` and stylesheet tags as remotely mutable executable code:
 

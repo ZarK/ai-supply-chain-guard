@@ -164,6 +164,7 @@ What the skill does because of this:
 - It treats MCP servers and AI-agent tools as executable dependencies.
 - It flags shell, filesystem, network, environment-variable, and credential-store access.
 - It reviews extension manifests, activation events, extension packs, extension dependencies, bundled JavaScript, hidden Unicode, and native binaries.
+- It reviews chat templates and system prompts bundled with a model before a tool-enabled agent loads it. These files can insert instructions or pre-fill a tool call, even when the weights are clean.
 
 Human habit to learn: developer tooling is not harmless config. If it can run commands or read secrets, it belongs in the supply-chain review.
 

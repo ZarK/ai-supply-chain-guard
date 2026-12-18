@@ -4,6 +4,8 @@ This project uses Git tags and GitHub releases as the source of truth for releas
 
 ## Unreleased
 
+- Review bundled model chat templates and prompt configuration, including GGUF `tokenizer.chat_template`, `tokenizer_config.json`, and Ollama Modelfile `SYSTEM`, `TEMPLATE`, and `MESSAGE`, before a tool-enabled agent loads a model, and judge the content rather than the uploader. Sources: [JFrog](https://research.jfrog.com/post/agent-akeout-hugging-face-model-delivers-a-ret-and-monero-miner-exclusively-to-agents/). (#74)
+
 ## v1.6.0 - 2026-10-08
 
 - Stop affected tool use and dependent actions after unexpected MCP or agent configuration changes, or tool metadata that redirects authority, including already-loaded tools and changes after approval. Treat intake addresses that embed authentication tokens as credentials, cover alternate repository write paths, and extend incident response to credential exposure without code execution. Sources: [Socket](https://socket.dev/blog/sandworm-mode-npm-worm-ai-toolchain-poisoning), [Aikido](https://www.aikido.dev/blog/gitlab-email-push-to-main).

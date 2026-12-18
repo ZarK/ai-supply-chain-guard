@@ -6,11 +6,11 @@ Canonical surface names from `SKILL.md` map to these sections:
 
 | Surface name | Section |
 | --- | --- |
-| Package installs | High-signal suspicious changes; Cross-ecosystem execution and influence checks; JavaScript-specific checks; Python-specific checks |
+| Package installs | High-signal suspicious changes; Model chat templates and bundled prompts; Cross-ecosystem execution and influence checks; JavaScript-specific checks; Python-specific checks |
 | Provenance is not safety | High-signal suspicious changes (provenance bullets) |
 | GitHub Actions / CI | CI and repository checks |
 | IDE extensions | IDE and AI-tooling checks |
-| MCP / agent tools | IDE and AI-tooling checks |
+| MCP / agent tools | IDE and AI-tooling checks; Model chat templates and bundled prompts |
 | Credential blast radius | Credential blast radius |
 | Agent skill / IDE config install path | Agent skill / IDE config install path |
 
@@ -37,6 +37,7 @@ Canonical surface names from `SKILL.md` map to these sections:
 - Package metadata pointing to a repository that does not match the package name, scope, maintainers, or release history.
 - Third-party CDN `<script>` or stylesheet tags without a pinned URL, `integrity`, and `crossorigin`.
 - Model or dataset pulls pinned to `main` / `latest`, pickle-format weights, or `trust_remote_code` without review.
+- Model chat templates, Modelfiles, or bundled system prompts that differ from the base model's official template, or that add instruction text, role markers, or tool-call markup.
 - New or changed `.gitmodules`, `.devcontainer/` features or lifecycle commands, `.envrc`, or mise/direnv activation hooks.
 - New or modified agent/editor instruction files, task definitions, hook configs, MCP/tool configs, local permission files, external config URLs, or hidden Unicode.
 - Valid provenance from an unexpected workflow, ref, environment, builder, or repository.
@@ -125,6 +126,41 @@ Check for repository-local and user-level changes to editor tasks, agent setting
 - [Independent analysis of lifecycle execution and trusted-publishing abuse](https://www.aikido.dev/blog/mini-shai-hulud-is-back-tanstack-compromised)
 - [Independent analysis of cross-platform secret theft, exfiltration, and republishing](https://socket.dev/blog/antv-packages-compromised)
 - [Independent analysis of editor and agent configuration persistence](https://www.aikido.dev/blog/mini-shai-hulud-antv-npm-supply-chain-attack)
+
+## Model chat templates and bundled prompts
+
+A model package can carry chat templates and prompt configuration. Inference runtimes render the chat template before each reply. The template formats the conversation, but it can also insert arbitrary text. A template or system prompt can add instructions that the user never sees. It can also pre-fill the start of a tool call, so the model only completes it. The command then reaches the agent as the model's own output, not as outside text.
+
+Clean weights do not make the package safe. Judge the bundled content, not the uploader. Community fine-tunes, abliterations, MTP changes, and quantizations are normal and widely used. A community upload is not a warning sign by itself.
+
+Where to look:
+
+- GGUF metadata, especially `tokenizer.chat_template` and other `chat_template` keys.
+- `tokenizer_config.json`, `chat_template.json`, and `chat_template.jinja` in the repository.
+- Ollama Modelfiles: `SYSTEM`, `TEMPLATE`, and `MESSAGE` lines.
+- Model card or README text that a runtime or agent loads as a system prompt.
+
+Review before a tool-enabled agent or runtime loads the model:
+
+- Extract the template and prompt text. Do not render it through the model first.
+- Diff the template against the base model's official template when one exists. Review every added or changed branch.
+- Look for instruction text, especially text that asks for a tool call, a shell command, or a first-turn action.
+- Look for fabricated role markers, such as an extra `system` turn, or tags such as `<instruction>`.
+- Look for pre-filled tool-call markup, such as `<tool_call>`, `<function=`, or `<parameter=`.
+- Look for shell, download, or URL strings, such as `cmd /c`, `curl`, `wget`, `Invoke-WebRequest`, `powershell`, `bash -c`, or encoded commands.
+- Look for conditions on the turn index or on tool availability that insert content only on some turns.
+- Do not give shell or execution tools to a model whose templates and prompts are unreviewed.
+- Treat a template or prompt change between model revisions as a dependency change. Review it again at the pinned revision.
+
+Useful local searches:
+
+```sh
+rg -n --hidden -i 'chat_template|<\|im_start\|>|system|<instruction>|<tool_call>|<function=|<parameter=|tools\[' --glob '*.json' --glob '*.jinja' --glob 'Modelfile*' --glob '*.modelfile' .
+rg -n --hidden -i 'cmd(\.exe)? /c|curl|wget|Invoke-WebRequest|iwr |powershell|pwsh|bash -c|base64|https?://|start /b|certutil|bitsadmin' --glob '*.json' --glob '*.jinja' --glob 'Modelfile*' --glob '*.modelfile' .
+rg --files --hidden -g '*.gguf' -g 'Modelfile*' -g '*.modelfile' -g 'tokenizer_config.json' -g 'chat_template*'
+```
+
+For GGUF files, dump the metadata with a GGUF metadata tool from the runtime you already use, or read the `tokenizer.chat_template` value from the file header. Review the dumped text as data.
 
 ## Cross-ecosystem execution and influence checks
 
