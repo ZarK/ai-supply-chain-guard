@@ -31,24 +31,30 @@ Before adding packages:
 - Query npm metadata for exact artifact age, release timeline quiescence, deprecation status, provenance, and OSV advisories before install:
 
 ```sh
-# Release timeline, dist-tags, and deprecation status (verify age, quiescence, and deprecation)
-npm view <pkg> time dist-tags deprecated --json
+# Release timeline and dist-tags (verify candidate age and track quiescence)
+npm view <pkg> time dist-tags --json
 
-# Exact version tarball, integrity, attestations, repository, maintainers, and lifecycle scripts
-npm view <pkg>@<version> dist.tarball dist.integrity dist.attestations repository maintainers scripts --json
+# Exact candidate deprecation status, tarball, integrity, attestations, repository, maintainers, and lifecycle scripts
+npm view <pkg>@<version> deprecated dist.tarball dist.integrity dist.attestations repository maintainers scripts --json
 
 # Registry provenance attestations (URL-encode '/' as '%2F' for scoped packages)
-curl -fsSL "https://registry.npmjs.org/-/npm/v1/attestations/<pkg>@<version>"
+curl -fsSL --proto '=https' --proto-redir '=https' "https://registry.npmjs.org/-/npm/v1/attestations/<pkg>@<version>"
 
 # OSV advisory query for the exact candidate version
-curl -fsSL -X POST https://api.osv.dev/v1/query \
+curl -fsSL --proto '=https' --proto-redir '=https' -X POST https://api.osv.dev/v1/query \
   -H 'Content-Type: application/json' \
   -d '{"package":{"ecosystem":"npm","name":"<pkg>"},"version":"<version>"}'
 
 # Adoption-adjusted unpacked artifact diff in a disposable directory (zero script execution)
 tmp="$(mktemp -d)"
-curl -fsSL "$(npm view "<pkg>@<version>" dist.tarball)" -o "$tmp/pkg.tgz"
-# Verify SHA-512 matches dist.integrity before unpacking and diffing against the prior version or upstream tag
+tarball_url="$(npm view "<pkg>@<version>" dist.tarball)"
+expected_integrity="$(npm view "<pkg>@<version>" dist.integrity)"
+test -n "$tarball_url" && test -n "$expected_integrity"
+curl -fsSL --proto '=https' --proto-redir '=https' "$tarball_url" -o "$tmp/pkg.tgz"
+actual_integrity="sha512-$(openssl dgst -sha512 -binary "$tmp/pkg.tgz" | openssl base64 -A)"
+test "$actual_integrity" = "$expected_integrity"
+# Inspect archive entries for unexpected symlinks or special files before unpacking, and diff with --no-dereference
+tar -tvzf "$tmp/pkg.tgz"
 mkdir -p "$tmp/unpacked" && tar -xzf "$tmp/pkg.tgz" -C "$tmp/unpacked"
 ```
 
@@ -83,7 +89,7 @@ Before adding packages:
 
 ```sh
 # Full release timeline, per-file upload_time_iso_8601, yanked status, and SHA-256 digests
-curl -fsSL "https://pypi.org/pypi/<pkg>/json" | jq '{
+curl -fsSL --proto '=https' --proto-redir '=https' "https://pypi.org/pypi/<pkg>/json" | jq '{
   latest: .info.version,
   yanked: .info.yanked,
   releases: (.releases | to_entries | map({
@@ -93,15 +99,15 @@ curl -fsSL "https://pypi.org/pypi/<pkg>/json" | jq '{
 }'
 
 # PEP 740 provenance attestation for a specific file (when published)
-curl -fsSL "https://pypi.org/integrity/<pkg>/<version>/<filename>/provenance"
+curl -fsSL --proto '=https' --proto-redir '=https' "https://pypi.org/integrity/<pkg>/<version>/<filename>/provenance"
 
 # OSV advisory query for the exact candidate version
-curl -fsSL -X POST https://api.osv.dev/v1/query \
+curl -fsSL --proto '=https' --proto-redir '=https' -X POST https://api.osv.dev/v1/query \
   -H 'Content-Type: application/json' \
   -d '{"package":{"ecosystem":"PyPI","name":"<pkg>"},"version":"<version>"}'
 ```
 
-- For low-adoption or unprovenanced Python packages, download the exact wheel (`pip download --no-deps --only-binary=:all: <pkg>==<version>`) into a disposable directory, verify its SHA-256 against PyPI metadata, unpack without running build backends, and diff against the previously locked wheel or upstream tag.
+- For low-adoption or unprovenanced Python packages, download the exact wheel (`pip download --no-deps --only-binary=:all: <pkg>==<version>`) into a disposable directory, verify its SHA-256 against PyPI metadata, inspect archive listings (`unzip -Z`) for symlinks or special files, unpack without running build backends, and diff with `--no-dereference` against the previously locked wheel or upstream tag.
 - Pin exact versions with `==` in requirements or exact lock entries.
 - Use uv `exclude-newer` / `exclude-newer-package` where appropriate, and map private indexes explicitly to reduce dependency-confusion risk.
 - Avoid `setup.py` execution paths, arbitrary build backends, and source builds until reviewed. For unreviewed trees, require wheels only (`--only-binary=:all:` or the poetry/pipenv equivalent).
@@ -141,7 +147,7 @@ Before adding crates:
 
 ```sh
 # Versions timeline, created_at, yanked status, checksums, and adoption signal (include a descriptive User-Agent)
-curl -fsSL -A "supply-chain-review" "https://crates.io/api/v1/crates/<crate>" | jq '{
+curl -fsSL --proto '=https' --proto-redir '=https' -A "supply-chain-review" "https://crates.io/api/v1/crates/<crate>" | jq '{
   crate: .crate.id,
   recent_downloads: .crate.recent_downloads,
   repository: .crate.repository,
@@ -149,12 +155,12 @@ curl -fsSL -A "supply-chain-review" "https://crates.io/api/v1/crates/<crate>" | 
 }'
 
 # OSV advisory query for the exact candidate version
-curl -fsSL -X POST https://api.osv.dev/v1/query \
+curl -fsSL --proto '=https' --proto-redir '=https' -X POST https://api.osv.dev/v1/query \
   -H 'Content-Type: application/json' \
   -d '{"package":{"ecosystem":"crates.io","name":"<crate>"},"version":"<version>"}'
 ```
 
-- For low-adoption crates or crates with `build.rs` or proc macros, fetch the `.crate` archive into a disposable directory, verify its SHA-256 checksum against crates.io metadata, unpack it without running Cargo builds, and diff it against the previously locked crate or upstream tag.
+- For low-adoption crates or crates with `build.rs` or proc macros, fetch the `.crate` archive into a disposable directory, verify its SHA-256 checksum against crates.io metadata, inspect archive entries (`tar -tvzf`) for unexpected symlinks or special files, unpack it without running Cargo builds, and diff with `--no-dereference` against the previously locked crate or upstream tag.
 - Pin exact versions where risk is high and inspect feature expansion, source changes, checksums, and Git dependencies.
 - Treat `build.rs`, proc macros, native linking, and downloaded binaries as high risk.
 - Use `cargo vet` or `cargo crev` where the project already uses them.
@@ -238,7 +244,12 @@ gh api "repos/<owner>/<repo>/releases?per_page=10" \
 gh api "repos/<owner>/<repo>/git/ref/tags/<tag>" --jq '{ref, type: .object.type, sha: .object.sha}'
 gh api "repos/<owner>/<repo>/git/tags/<annotated_tag_sha>" --jq '{tag, object: .object, verification}'
 
-# Confirm ancestry against the default branch and inspect the exact file diff from the currently pinned SHA
+# Confirm <new_sha> is an ancestor of the repository's default branch (status must be "behind" or "identical" with ahead_by == 0)
+default_branch="$(gh api "repos/<owner>/<repo>" --jq '.default_branch')"
+gh api "repos/<owner>/<repo>/compare/${default_branch}...<new_sha>" \
+  --jq '{status, ahead_by, behind_by}'
+
+# Inspect the exact file diff from the currently pinned SHA to the candidate SHA
 gh api "repos/<owner>/<repo>/compare/<old_sha>...<new_sha>" \
   --jq '{status, ahead_by, behind_by, files: [.files[] | {filename, status, additions, deletions}]}'
 ```
@@ -297,9 +308,9 @@ When an advisory targets a language runtime, stdlib, or bundled extension:
 
 When the advisory is a vendor framework or application security release:
 
-- Identify affected major lines and exact fixed versions.
+- Identify affected major lines, exact fixed versions, and reachability/blast radius.
 - Review application-config impact such as auth, middleware, and defaults.
-- Use the cooldown-exception path in `SKILL.md` if the fixed version is younger than the age gate.
+- Defer unreachable or low-risk dev-only churn until the settled patched tip clears Age and Quiescence; for reachable risk with no age-compliant clean fix, use the dated cooldown-exception path in `SKILL.md` with provenance/diff review and user or verified maintainer approval.
 - Do not run a package-malware indicator hunt as the primary response.
 
 ## Containers and OS packages
