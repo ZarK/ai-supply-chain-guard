@@ -4,6 +4,8 @@ This project uses Git tags and GitHub releases as the source of truth for releas
 
 ## Unreleased
 
+## v2.0.0 - 2027-01-01
+
 - Breaking behavioral update to age-gated resolution: replace unconditional fallback to older package versions with **Post-Bake Health and Quiescence** checks (exact artifact age, un-superseded track tip with no active hotfix churn, zero open OSV/GHSA/NVD advisories and not deprecated or yanked, provenance continuity with no trust downgrade, and unpacked artifact diffing when community adoption or provenance is low).
 - Split dependency decisions into three explicit paths: routine upgrades hold at the current locked version when the target track's tip is still baking or churning rather than stepping backward onto superseded intermediate releases; security advisories triage reachability first, defer unreachable dev-only churn, or require provenance-and-diff-verified dated cooldown exceptions (with explicit non-bypass escalation and no auto-merge for unattended issue/PR workflows) rather than partial vulnerable upgrades; new dependencies select only settled, advisory-free tips.
 - Require expiry dates and advisory IDs (`# expires: YYYY-MM-DD (<advisory-id>)`) on narrow cooldown-bypass entries (`minimumReleaseAgeExclude`, `exclude-newer-package`, `npmPreapprovedPackages`, and equivalents) and prune expired exceptions once versions pass the global age gate.
