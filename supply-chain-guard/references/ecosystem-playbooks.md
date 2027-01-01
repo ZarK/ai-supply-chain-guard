@@ -41,10 +41,9 @@ npm view "<pkg>" time dist-tags --json | jq -e --arg cand "<version>" '
     | if . == null then null else {maj: (.maj|tonumber), min: (.min|tonumber), pat: (.pat|tonumber)} end;
   ($cand | semver // error("unsupported candidate version: \($cand)")) as $c |
   ([ (.time // error("missing time metadata")) | to_entries[]
-     | select(.value | type == "string")
      | (.key | semver) as $v
      | select($v != null and $v.maj == $c.maj and $v.min == $c.min)
-     | {version: .key, pat: $v.pat, published: .value, ts: (.value | parse_ts)}
+     | {version: .key, pat: $v.pat, published: .value, ts: (.value | if type == "string" then parse_ts else error("missing timestamp for \(.key)") end)}
    ] | sort_by(.pat)) as $track |
   ($track | map(select(.version == $cand)) | first // error("candidate not found")) as $self |
   ($track | map(select(.pat > $c.pat))) as $newer |
@@ -121,22 +120,21 @@ Safe existing installs:
 
 Before adding packages:
 
-- Query PyPI JSON metadata for per-file `upload_time_iso_8601` (exact artifact age), same-track survived bake window (`lifespan_as_tip_days = t(V_next) - t(V)`), recent 5-day patch churn, file hashes, `yanked` status, PEP 740 provenance when published, and OSV advisories. A later wheel on an old version is a new artifact:
+- Query PyPI JSON metadata for per-file `upload_time_iso_8601` (exact artifact age), same-track survived bake window (`release_lifespan_as_tip_days` and per-file `file_lifespan_as_tip_days`, measuring `t(V_next) - t(V)`), recent 5-day patch churn, file hashes, `yanked` status, PEP 740 provenance when published, and OSV advisories. A later wheel on an old version is a new artifact:
 
 ```sh
 # Run curl|jq pipelines with set -euo pipefail (and construct OSV JSON with jq -n --arg in scripts)
-# Exact per-file age and lifespan_as_tip_days, yanked status, and SHA-256 digests
-# Handles X.Y, X.Y.Z, 4-part X.Y.Z.W, and .postN tracks; surfaces other same-minor strings in unparsed_same_minor
+# Exact per-file age, release/file lifespan_as_tip_days, yanked status, and SHA-256 digests
+# Handles X.Y, X.Y.Z, 4-part X.Y.Z.W, and .postN (including .post0) tracks; surfaces other same-minor or epoch strings in unparsed_same_minor
 curl -fsSL --proto '=https' --proto-redir '=https' -- "https://pypi.org/pypi/<pkg>/json" | jq -e --arg cand "<version>" '
   def parse_ts: sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601;
   def ver:
     [capture("^(?<maj>[0-9]+)\\.(?<min>[0-9]+)(?:\\.(?<pat>[0-9]+))?(?:\\.(?<ext>[0-9]+))?(?:\\.post(?<post>[0-9]+))?$")]
     | first
     | if . == null then null
-      else {maj: (.maj|tonumber), min: (.min|tonumber), ord: [((.pat // "0")|tonumber), ((.ext // "0")|tonumber), ((.post // "0")|tonumber)]}
+      else {maj: (.maj|tonumber), min: (.min|tonumber), ord: [((.pat // "0")|tonumber), ((.ext // "0")|tonumber), (if .post == null then -1 else (.post|tonumber) end)]}
       end;
   ($cand | ver // error("unsupported candidate version: \($cand)")) as $c |
-  ("\($c.maj).\($c.min)") as $prefix |
   [ (.releases // error("missing releases metadata")) | to_entries[] | select((.value | length) > 0) ] as $nonempty |
   ([ $nonempty[]
      | (.key | ver) as $v
@@ -152,8 +150,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' -- "https://pypi.org/pypi/<pk
    ] | sort_by(.ord)) as $track |
   [ $nonempty[]
     | select((.key | ver) == null)
-    | select((.key | startswith($prefix + ".")) or (.key | startswith($prefix + "-")))
-    | select((.key | test("(a|b|rc|\\.dev)[0-9]*$")) | not)
+    | (.key | [capture("^(?:(?<epoch>[0-9]+)!)?(?<maj>[0-9]+)\\.(?<min>[0-9]+)(?:[^0-9]|$)")] | first) as $m
+    | select($m != null and ($m.epoch != null or (($m.maj|tonumber) == $c.maj and ($m.min|tonumber) == $c.min)))
+    | select((.key | test("^[0-9]+\\.[0-9]+(?:\\.[0-9]+)*(?:(?:a|b|rc)[0-9]+|\\.dev[0-9]+|(?:a|b|rc)[0-9]+\\.dev[0-9]+)$")) | not)
     | .key
   ] as $unparsed |
   ($track | map(select(.version == $cand)) | first // error("candidate not found or has no files")) as $self |
