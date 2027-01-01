@@ -46,11 +46,14 @@ Valid provenance is not proof that the code is benign. It only tells you where a
 - Use `actionlint` or an equivalent workflow linter for syntax and common workflow mistakes.
 - Treat scanner output as review input, not an automatic fix instruction.
 
-## Dependency-bot cooldown alignment
+## Dependency-bot grouping and cooldown alignment
 
-- Configure dependency bot cooldowns to match the repository's package-age policy where the bot supports it.
-- Do not let automated update bots bypass `min-release-age`, `minimumReleaseAge`, `npmMinimalAgeGate`, `minimumDependencyAge`, `exclude-newer`, `--uploaded-prior-to`, or equivalent gates unless the PR is an approved security-fix exception.
-- Keep bot PRs small enough for meaningful lockfile and provenance review.
+- Run routine dependency updates on a weekly schedule with a bounded open PR cap (for example `open-pull-requests-limit: 5`) so reviewers can inspect lockfile and provenance diffs carefully instead of rubber-stamping daily churn.
+- Configure dependency-bot cooldowns to match the repository's package-age policy (`default-days: 7` by default, `14` for GitHub Actions, auth, crypto, runtime, or build-tooling surfaces). Exempt only verified internal first-party scopes where rapid internal propagation is required; never exempt public third-party packages globally.
+- Group routine `minor` and `patch` updates by ecosystem or risk tier (for example separating dev/lint tooling from production runtime dependencies) while keeping `major` bumps as isolated PRs for breaking-change and provenance review.
+- Do not let automated update bots bypass `min-release-age`, `minimumReleaseAge`, `npmMinimalAgeGate`, `minimumDependencyAge`, `exclude-newer`, `--uploaded-prior-to`, or equivalent gates unless the PR is an approved, dated security-fix exception.
+- Pair automated lockfile PRs with a CI post-bake health check covering exact artifact age, track quiescence (un-superseded tip), zero open OSV/GHSA/NVD advisories and non-deprecated/non-yanked status, provenance continuity without trust downgrade, and pruning of expired cooldown-bypass entries.
+- Keep bot PRs small enough for meaningful lockfile and provenance review, and do not auto-merge PRs that introduce a cooldown exception.
 
 ## Project health signals
 

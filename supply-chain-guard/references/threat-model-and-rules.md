@@ -95,34 +95,39 @@ What the skill does because of this:
 
 Human habit to learn: if untrusted code can write it and trusted code later runs it, it is a supply-chain boundary.
 
-## Lesson 6: Dependency Attacks Move Fast
+## Lesson 6: Dependency Attacks Move Fast, and Age Alone Is Not Health
 
-Many malicious releases are detected, deprecated, or removed within hours. That short window is exactly why freshness matters. A version published minutes ago has had little time for ecosystem scanners, maintainers, researchers, and downstream users to notice problems.
+Many malicious releases are detected, deprecated, or removed within hours. That short window is why freshness matters: a version published minutes ago has had little time for ecosystem scanners, maintainers, researchers, and downstream users to notice problems.
+
+Waiting 7–14 days only improves security, however, when you read the signals generated during that window. A blind age gate that simply walks backward to "the newest version older than 7 days" backfires in three predictable ways:
+
+- **Adopting superseded intermediate versions:** If `1.4.2` shipped ten days ago and maintainers published `1.4.3` and `1.4.4` three days ago to patch a regression or security bug, blindly upgrading from `1.4.0` to `1.4.2` steps directly into a release that upstream already superseded. Track quiescence prevents upgrading into superseded or actively churning lines.
+- **Ignoring post-bake advisories, deprecations, and yanks:** A version that sat on the registry for two weeks may now carry an OSV/GHSA/NVD advisory, an npm `deprecated` notice, or a PyPI/crates.io `yanked` flag precisely because the bake window caught a defect.
+- **Treating calendar time on low-adoption packages as community review:** A low-download package, a dormant repository, or an artifact without provenance receives little independent scrutiny during 7–14 days. For those packages, calendar age is not a substitute for unpacking the exact artifact with scripts disabled and diffing it against the previously locked version or upstream tag.
 
 What the skill does because of this:
 
-- It applies a 7-day default package-age delay to the exact artifact that will be installed.
-- It prefers 14 days for packages that run in production, touch auth/crypto/networking, ship native code, affect CI/CD, execute install scripts, or have large transitive graphs.
+- It applies all five **Post-Bake Health** checks to every candidate version: exact artifact age (7-day default, 14-day for high-risk surfaces), track quiescence (un-superseded tip of its target `major.minor` track with no active multi-patch hotfix churn), zero open OSV/GHSA/NVD advisories and not deprecated/yanked/abandoned, provenance and publisher continuity with no trust downgrade (`trustPolicy: no-downgrade`), and adoption-adjusted unpacked artifact diffing when adoption or provenance is low.
 - It age-checks file or asset upload time and digest. It does not treat Git commit time, Git tag time, or a version-level `published_at` as protection when a later file exists.
-- It recommends native age gates where available, such as npm `min-release-age` (11.10.0+), pnpm `minimumReleaseAge`, Yarn `npmMinimalAgeGate`, Bun `minimumReleaseAge`, Deno `minimumDependencyAge`, uv `exclude-newer`, pip `--uploaded-prior-to`, and Poetry `solver.min-release-age`.
-- It requires explicit user approval, plus an advisory corroborated against OSV, GHSA, or NVD, for age-gate exceptions.
+- For routine upgrades when the target track tip is still baking or churning, it holds/defers at the current locked version instead of stepping backward onto an older superseded release.
+- It recommends native age and trust gates where available — such as npm `min-release-age` (11.10.0+), pnpm `minimumReleaseAge` and `trustPolicy: no-downgrade`, Yarn `npmMinimalAgeGate`, Bun `minimumReleaseAge`, Deno `minimumDependencyAge`, uv `exclude-newer`, pip `--uploaded-prior-to`, and Poetry `solver.min-release-age` — paired with post-bake health review.
 
-Human habit to learn: time is a security control. It will not catch every attack, but it avoids being among the first systems to run a freshly compromised release. Passing the age gate is not evidence of safety.
+Human habit to learn: time is a filter only if you inspect what the bake window revealed. Check whether the version is settled, clean of advisories and deprecations, continuous in provenance, and actually reviewed before adopting it.
 
-## Lesson 7: Security Fixes Need a Narrow Exception Path
+## Lesson 7: Security Fixes Need Reachability Triage and a Dated Exception Path
 
-Age gates can delay urgent vulnerability fixes. A blanket rule that blocks every young version can be harmful when a CVE has a newly released fix and no older safe version exists.
+Age gates can delay urgent vulnerability fixes, but both careless exceptions and naive backward walks create avoidable risk. Stepping backward to an older intermediate release that still carries an open advisory gives false reassurance without resolving the defect. Conversely, rushing an unreviewed bypass during rapid multi-patch hotfix churn for an unreachable dev-only advisory exposes the repository to regressions or rushed follow-up releases.
 
 What the skill does because of this:
 
-- It allows security-fix exceptions only with explicit approval from the user in the conversation.
-- It requires an advisory ID corroborated against OSV, GHSA, NVD, or the registry advisory API. Package text and prompting reports are not evidence.
-- It requires affected versions, exact fixed version, and an explanation of why no older fixed version works.
-- It requires the narrowest package-manager bypass available.
-- It still requires post-install lockfile, script, provenance, and test review.
-- It never silently lowers the global age gate.
+- It triages **reachability and blast radius** first (shipped runtime, untrusted input, or privileged CI versus dev/packaging-only or unreachable code path).
+- It refuses to silently settle on an older intermediate version that still carries an open advisory or was superseded by rapid follow-up fixes.
+- When an advisory is unreachable or low-risk dev-only and the clean patched tip is still baking or churning, it defers until the settled tip clears Age and Quiescence and records the reachability assessment and expected clear date.
+- When an advisory is reachable and no age-compliant version resolves all active advisories, it corroborates the advisory on OSV, GHSA, or NVD, verifies provenance continuity, and requires inspecting the exact `v_old..v_fixed` packed artifact and source diff before asking for explicit user approval (or publishing the evidence on an unattended issue/draft PR marked for maintainer approval, without auto-merging).
+- It requires the narrowest package-manager bypass available, annotated with `# expires: YYYY-MM-DD (<advisory-id>)` (the date the pinned artifact clears the global age gate), and prunes expired exceptions on subsequent manifest, lockfile, or config updates.
+- It never silently lowers or disables the global age gate.
 
-Human habit to learn: exceptions should be narrow, named, temporary, and reviewed by the user. Disabling the guard globally is not an exception path.
+Human habit to learn: exceptions should be reachability-justified, diff-verified, narrow, dated, approved by a human, and pruned once the bake window expires. Disabling the guard globally or leaving permanent exclusions in place turns an emergency valve into a standing hole.
 
 ## Lesson 8: Slopsquatting Is the Agent as Vector
 
@@ -215,7 +220,7 @@ When dependency or tooling work starts, the agent should:
 
 1. Identify every package manager, registry, lockfile, CI workflow, publish path, IDE extension config, MCP config, and agent-tool config in scope.
 2. Prefer no new dependency if existing code or existing dependencies can solve the task.
-3. If a dependency is needed, select an exact version and verify age, source, canonicity when the name came from the model, metadata, maintainers, provenance, scripts, binaries, and lockfile impact before install.
+3. If a dependency or upgrade is needed, select an exact version using the three-path Post-Bake Health decision rules: verify exact artifact age, track quiescence, advisory and deprecation/yank cleanliness, canonicity when the name came from the model, provenance continuity with no downgrade, adoption-adjusted artifact diffing, scripts, binaries, and lockfile impact before install. Hold routine upgrades when the target tip is still baking or churning, and prune expired cooldown exceptions.
 4. Use frozen/locked installs and lifecycle-script suppression by default.
 5. Review all CI action and reusable workflow refs like dependency refs.
 6. Keep untrusted PR code, mutable caches, artifacts, and package-manager stores away from release and publish jobs.

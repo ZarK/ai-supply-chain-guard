@@ -45,7 +45,10 @@ Canonical surface names from `SKILL.md` map to these sections:
 - A package or artifact that used to have stronger trust evidence and now has weaker or missing provenance/signature evidence.
 - Privileged release jobs restoring caches or artifacts created by pull request workflows.
 - Package-manager-native warnings about blocked young versions, unreviewed build scripts, trust downgrades, ignored builds, or exotic sources.
-- Age-gate or script-approval bypass lists growing without documented review.
+- Growing, un-annotated, or expired age-gate bypass entries (`minimumReleaseAgeExclude`, `exclude-newer-package`, `npmPreapprovedPackages`, or equivalent) lacking `# expires: YYYY-MM-DD (<advisory-id>)` comments or left in place after the pinned version cleared the global age gate.
+- Mid-churn or already-superseded intermediate versions adopted without track-quiescence checks (such as upgrading into `X.Y.Z` after `X.Y.(Z+1)` was already published to fix bugs or security issues, or stepping backward onto a version that still carries an open advisory, deprecation, or yank flag).
+- Unreviewed updates to low-adoption or unprovenanced packages approved solely on calendar age without unpacking and diffing the exact artifact.
+- Script-approval bypass lists growing without documented review.
 
 ## Credential blast radius
 
@@ -150,6 +153,7 @@ Search manifests and lockfiles for:
 - `git+`, `github:`, `http:`, `https:`, `file:`, `link:`, `workspace:*`, `patch:`, and `portal:` specifiers.
 - New `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pnpmfile.cjs`, `patches/`, `.pnp.cjs`, or package-manager hook files.
 - Lockfile entries with changed `resolved`, `integrity`, `checksum`, `dependencies`, `optionalDependencies`, provenance subject, source reference, or package registry host.
+- Expired or un-annotated cooldown-window exceptions (`minimumReleaseAgeExclude`, `minimumReleaseAgeExcludes`, `npmPreapprovedPackages`) or stale provenance-downgrade exceptions (`trustPolicyExclude`) that are no longer justified.
 
 Useful local searches:
 
@@ -168,6 +172,7 @@ Search manifests and lockfiles for:
 - `setup.py`, `setup.cfg`, `pyproject.toml` build backends, plugin entry points, and native extensions.
 - New `pip.conf`, `pip.ini`, `uv.toml`, `poetry.toml`, or index credentials.
 - Wheel versus source distribution changes, import-time side effects, and generated startup modules.
+- Expired or un-annotated `exclude-newer-package` entries left in `pyproject.toml` or `uv.toml` after the pinned release passed the global `exclude-newer` window.
 
 Useful local searches:
 

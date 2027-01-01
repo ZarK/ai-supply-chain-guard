@@ -7,9 +7,9 @@ Use this reference when a task touches a specific package manager, lockfile, pro
 1. Detect manifests, lockfiles, toolchain pins, workspaces, and CI install commands.
 2. Use frozen or locked install modes for existing dependencies.
 3. Disable dependency lifecycle scripts by default when installing or refreshing dependencies.
-4. Before adding or upgrading, query registry metadata for exact version, publication time, source repository, integrity, signatures, provenance, and deprecation or malware status.
-5. Prefer an older compatible version if the newest version fails the package-age policy.
-6. Use native age gates, script approvals, trust policy, and provenance checks where the pinned package-manager version supports them.
+4. Before adding or upgrading, query registry metadata and advisory databases for exact artifact upload time and digest, full version timeline (quiescence and superseding patches), open OSV/GHSA/NVD advisories, deprecation/yanked/abandoned status, adoption signal, source repository, integrity, signatures, and provenance.
+5. Apply the three-path Post-Bake Health decision rules from `SKILL.md`: hold/defer routine upgrades at the current locked version when the target track tip is still baking or churning rather than stepping backward onto a superseded intermediate release; for security advisories, assess reachability first, defer unreachable dev-only churn, or verify provenance and `v_old..v_fixed` diffs and request a dated cooldown exception (without auto-merging in unattended PR/issue workflows) rather than settling on a still-vulnerable version; for new dependencies, select only a settled tip passing all five Post-Bake Health checks.
+6. Use native age gates, script approvals, trust policy (`trustPolicy: no-downgrade`), and provenance checks where the pinned package-manager version supports them; unpack and diff the exact artifact in a disposable directory with scripts disabled when adoption or provenance is low; prune expired cooldown-bypass entries.
 7. Review lockfile diffs for unexpected transitive additions, source changes, Git/tarball URLs, script-bearing packages, and registry changes.
 8. Review dependency-controlled execution and influence surfaces that are new, changed, generated, or about to run or be read, including lifecycle scripts, import/bootstrap hooks, CI commands, generated files, nested manifests, and agent/editor/tool configuration.
 
@@ -28,7 +28,43 @@ Safe existing installs:
 
 Before adding packages:
 
-- Query npm metadata with `npm view <pkg>@<version> time dist.tarball dist.integrity repository maintainers scripts --json` or the registry API.
+- Query npm metadata for exact artifact age, release timeline quiescence, deprecation status, provenance, and OSV advisories before install:
+
+```sh
+# Release timeline and dist-tags (verify candidate age and track quiescence)
+npm view <pkg> time dist-tags --json
+
+# Exact candidate deprecation status, tarball, integrity, attestations, repository, maintainers, and lifecycle scripts
+npm view <pkg>@<version> deprecated dist.tarball dist.integrity dist.attestations repository maintainers scripts --json
+
+# Registry provenance attestations (URL-encode '/' as '%2F' for scoped packages)
+curl -fsSL --proto '=https' --proto-redir '=https' -- "https://registry.npmjs.org/-/npm/v1/attestations/<pkg>@<version>"
+
+# OSV advisory query for the exact candidate version (in scripts, build JSON with jq -n --arg)
+curl -fsSL --proto '=https' --proto-redir '=https' -X POST -H 'Content-Type: application/json' \
+  -d '{"package":{"ecosystem":"npm","name":"<pkg>"},"version":"<version>"}' \
+  -- https://api.osv.dev/v1/query
+
+# Adoption-adjusted artifact download and SHA-512 verification in a disposable directory (zero script execution)
+tmp="$(mktemp -d)" && (
+  set -euo pipefail
+  tarball_url="$(npm view "<pkg>@<version>" dist.tarball)"
+  expected_integrity="$(npm view "<pkg>@<version>" dist.integrity)"
+  case "$tarball_url" in https://*) ;; *) echo "Unexpected tarball URL" >&2; exit 1 ;; esac
+  case "$expected_integrity" in sha512-*) ;; *) echo "Unexpected integrity format" >&2; exit 1 ;; esac
+  curl -fsSL --proto '=https' --proto-redir '=https' -o "$tmp/pkg.tgz" -- "$tarball_url"
+  actual_integrity="sha512-$(openssl dgst -sha512 -binary "$tmp/pkg.tgz" | openssl base64 -A)"
+  test "$actual_integrity" = "$expected_integrity" || { echo "Integrity mismatch" >&2; exit 1; }
+  # Inspect archive entries for unexpected symlinks, hardlinks, special files, or traversal paths before unpacking
+  tar -tvzf "$tmp/pkg.tgz"
+  printf 'Verified archive at: %s/pkg.tgz\n' "$tmp"
+)
+
+# Only after reviewing the archive listing above, unpack and diff with --no-dereference:
+# mkdir -p "$tmp/unpacked" && tar -xzf "$tmp/pkg.tgz" -C "$tmp/unpacked"
+# diff -ru --no-dereference "$prev_unpacked" "$tmp/unpacked"
+```
+
 - Install exact versions only, for example `npm install --save-exact --ignore-scripts <pkg>@<version>`.
 - Use native package-age gates where available: npm `min-release-age` (CLI 11.10.0+), pnpm `minimumReleaseAge`, Yarn `npmMinimalAgeGate`, Bun `minimumReleaseAge`, and Deno `minimumDependencyAge` / `--minimum-dependency-age`.
 - Use native script approval where available: npm 12+ `allowScripts` / `npm approve-scripts`, pnpm `approve-builds` / `allowBuilds`, Deno `approve-scripts`, Yarn `enableScripts: false` plus per-package `dependenciesMeta`, and Bun `trustedDependencies` after review. On npm 12+, also review `allow-git` and `allow-remote`. Do not set them to `all` to make CI pass.
@@ -56,7 +92,30 @@ Safe existing installs:
 
 Before adding packages:
 
-- Query PyPI JSON metadata for each selected file's `upload_time_iso_8601`, file hashes, yanked status, project URLs, and classifiers. A later wheel on an old version is a new artifact.
+- Query PyPI JSON metadata for the full release timeline (quiescence), each selected file's `upload_time_iso_8601`, file hashes, `yanked` status, PEP 740 provenance when published, and OSV advisories. A later wheel on an old version is a new artifact:
+
+```sh
+# Run curl|jq pipelines with set -o pipefail (and construct OSV JSON with jq -n --arg in scripts)
+# Full release timeline, per-file upload_time_iso_8601, yanked status, and SHA-256 digests
+curl -fsSL --proto '=https' --proto-redir '=https' -- "https://pypi.org/pypi/<pkg>/json" | jq '{
+  latest: .info.version,
+  yanked: .info.yanked,
+  releases: (.releases | to_entries | map({
+    version: .key,
+    files: (.value | map({filename, upload_time_iso_8601, yanked, yanked_reason, sha256: .digests.sha256}))
+  }))
+}'
+
+# PEP 740 provenance attestation for a specific file (when published)
+curl -fsSL --proto '=https' --proto-redir '=https' -- "https://pypi.org/integrity/<pkg>/<version>/<filename>/provenance"
+
+# OSV advisory query for the exact candidate version
+curl -fsSL --proto '=https' --proto-redir '=https' -X POST -H 'Content-Type: application/json' \
+  -d '{"package":{"ecosystem":"PyPI","name":"<pkg>"},"version":"<version>"}' \
+  -- https://api.osv.dev/v1/query
+```
+
+- For low-adoption or unprovenanced Python packages, download the exact wheel (`pip download --no-deps --only-binary=:all: <pkg>==<version>`) into a disposable directory, verify its SHA-256 against PyPI metadata, inspect archive listings (`unzip -Z`) for symlinks or special files, unpack without running build backends, and diff with `--no-dereference` against the previously locked wheel or upstream tag.
 - Pin exact versions with `==` in requirements or exact lock entries.
 - Use uv `exclude-newer` / `exclude-newer-package` where appropriate, and map private indexes explicitly to reduce dependency-confusion risk.
 - Avoid `setup.py` execution paths, arbitrary build backends, and source builds until reviewed. For unreviewed trees, require wheels only (`--only-binary=:all:` or the poetry/pipenv equivalent).
@@ -92,7 +151,25 @@ Safe existing installs:
 
 Before adding crates:
 
-- Query crates.io metadata for `created_at`, repository, owners, features, and yanked status.
+- Query crates.io metadata for the recent versions timeline (quiescence), `created_at`, `yanked` status, `recent_downloads`, repository, owners, checksums, and OSV advisories:
+
+```sh
+# Run curl|jq pipelines with set -o pipefail (and construct OSV JSON with jq -n --arg in scripts)
+# Versions timeline, created_at, yanked status, checksums, and adoption signal (include a descriptive User-Agent)
+curl -fsSL --proto '=https' --proto-redir '=https' -A "supply-chain-review" -- "https://crates.io/api/v1/crates/<crate>" | jq '{
+  crate: .crate.id,
+  recent_downloads: .crate.recent_downloads,
+  repository: .crate.repository,
+  versions: (.versions[:10] | map({num, created_at, yanked, checksum, published_by: .published_by.login}))
+}'
+
+# OSV advisory query for the exact candidate version
+curl -fsSL --proto '=https' --proto-redir '=https' -X POST -H 'Content-Type: application/json' \
+  -d '{"package":{"ecosystem":"crates.io","name":"<crate>"},"version":"<version>"}' \
+  -- https://api.osv.dev/v1/query
+```
+
+- For low-adoption crates or crates with `build.rs` or proc macros, fetch the `.crate` archive into a disposable directory, verify its SHA-256 checksum against crates.io metadata, inspect archive entries (`tar -tvzf`) for unexpected symlinks or special files, unpack it without running Cargo builds, and diff with `--no-dereference` against the previously locked crate or upstream tag.
 - Pin exact versions where risk is high and inspect feature expansion, source changes, checksums, and Git dependencies.
 - Treat `build.rs`, proc macros, native linking, and downloaded binaries as high risk.
 - Use `cargo vet` or `cargo crev` where the project already uses them.
@@ -165,7 +242,27 @@ Detect: `.github/workflows/`, GitLab CI config, CircleCI config, Buildkite pipel
 
 Safe defaults:
 
-- Pin third-party actions and reusable workflows to immutable commit SHAs where the platform supports it.
+- Pin third-party actions and reusable workflows to immutable commit SHAs where the platform supports it. Verify tag-to-SHA resolution, default-branch ancestry, release timeline quiescence, and exact tree diffs before updating a pinned action:
+
+```sh
+# Check release timeline, hotfix churn, and asset upload timestamps
+gh api "repos/<owner>/<repo>/releases?per_page=10" \
+  --jq '.[] | {tag_name, published_at, prerelease, draft, assets: [.assets[] | {name, updated_at, digest}]}'
+
+# Resolve tag ref to its exact commit SHA (dereference annotated tags when object.type == "tag")
+gh api "repos/<owner>/<repo>/git/ref/tags/<tag>" --jq '{ref, type: .object.type, sha: .object.sha}'
+gh api "repos/<owner>/<repo>/git/tags/<annotated_tag_sha>" --jq '{tag, object: .object, verification}'
+
+# Confirm <new_sha> is an ancestor of the repository's default branch (status must be "behind" or "identical" with ahead_by == 0)
+default_branch="$(gh api "repos/<owner>/<repo>" --jq '.default_branch')"
+gh api "repos/<owner>/<repo>/compare/${default_branch}...<new_sha>" \
+  --jq '{status, ahead_by, behind_by}'
+
+# Inspect the exact file diff from the currently pinned SHA to the candidate SHA
+gh api "repos/<owner>/<repo>/compare/<old_sha>...<new_sha>" \
+  --jq '{status, ahead_by, behind_by, files: [.files[] | {filename, status, additions, deletions}]}'
+```
+
 - Treat tag and branch references as mutable dependency versions.
 - Treat new or modified CI `run` blocks as executable dependency code, especially in jobs with write tokens, secrets, OIDC, cache/artifact writes, publish steps, or deploy permissions.
 - Avoid privileged triggers (`pull_request_target`, `workflow_run`, `issue_comment`, `pull_request_review`, untrusted `repository_dispatch`) for workflows that check out, install, build, cache, or run untrusted code.
@@ -220,9 +317,9 @@ When an advisory targets a language runtime, stdlib, or bundled extension:
 
 When the advisory is a vendor framework or application security release:
 
-- Identify affected major lines and exact fixed versions.
+- Identify affected major lines, exact fixed versions, and reachability/blast radius.
 - Review application-config impact such as auth, middleware, and defaults.
-- Use the cooldown-exception path in `SKILL.md` if the fixed version is younger than the age gate.
+- Defer unreachable or low-risk dev-only churn until the settled patched tip clears Age and Quiescence; for reachable risk with no age-compliant clean fix, use the dated cooldown-exception path in `SKILL.md` with provenance/diff review and user or verified maintainer approval.
 - Do not run a package-malware indicator hunt as the primary response.
 
 ## Containers and OS packages
