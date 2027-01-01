@@ -18,7 +18,9 @@ Use this reference when asked to harden a repository, CI pipeline, release workf
 - Require dependency review as a PR gate for manifests, lockfiles, CI workflow files, reusable workflow references, third-party actions, container build definitions, and package-manager config.
 - Require lockfile changes to be included with manifest changes.
 - Block dependency changes that introduce unpinned versions, mutable URLs, untrusted registries, mutable CI action refs, reusable workflow refs, lifecycle scripts, generated executable files, agent/editor tool config, or bootstrap hooks without review.
-- Prefer automated dependency update PRs that are small, grouped by ecosystem/risk, and reviewed before merge.
+- Configure automated dependency bots on a weekly schedule with bounded open PR limits, cooldowns matching the repository age gate (`7` days default, `14` days for GitHub Actions and high-risk surfaces, excluding only verified internal scopes), grouped `minor` and `patch` routine updates, and isolated `major` bumps.
+- Pair dependency and lockfile PRs with an automated CI post-bake health check verifying exact artifact age, track quiescence (un-superseded tip with no active hotfix churn), zero open OSV/GHSA/NVD advisories and non-deprecated/non-yanked status, provenance continuity with no trust downgrade, and removal of expired cooldown exceptions.
+- Do not auto-merge unattended dependency or security-update PRs that require a cooldown exception; publish the corroborated advisory, reachability assessment, provenance check, and `v_old..v_fixed` diff for explicit maintainer approval.
 
 ## Secret controls
 
@@ -87,5 +89,6 @@ For every dependency or CI change, answer:
 - Are third-party actions and reusable workflows pinned to immutable refs, and were their internal `uses:` refs inspected at that commit?
 - Does `actions/checkout` set `persist-credentials: false` in jobs that install or run third-party code?
 - Is provenance valid for the expected workflow/ref/environment, and is the release path itself trustworthy?
-- Are versions pinned and old enough under the package-age policy?
+- Do candidate versions pass Post-Bake Health and Quiescence (exact artifact age, un-superseded quiescent tip, zero open advisories and not deprecated/yanked, no provenance downgrade, and unpacked diff review for low-adoption or unprovenanced packages)?
+- Are any cooldown-bypass entries narrowly scoped and annotated with `# expires: YYYY-MM-DD (<advisory-id>)`, and have expired exceptions been pruned?
 - Can the same result be achieved with an existing dependency or standard library?

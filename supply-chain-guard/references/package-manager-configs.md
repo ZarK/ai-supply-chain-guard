@@ -15,7 +15,15 @@ Where supported, enforce the 7-day/14-day age policy in package-manager configur
 - pip 26.1+: `--uploaded-prior-to=P7D` or `P14D` where the package index provides upload-time metadata.
 - Poetry 2.4+: `solver.min-release-age = 7` (days). Poetry ignores a version when any of its distribution files is younger than the gate.
 
-Cooldowns can delay urgent vulnerability fixes. Use the security-fix exception path from `SKILL.md` instead of globally lowering gates.
+Cooldowns can delay urgent vulnerability fixes, and calendar age alone does not detect superseded, deprecated, yanked, or vulnerable releases. Combine native age gates with the Post-Bake Health and Quiescence checks and three-path decision rules in `SKILL.md` instead of stepping backward blindly or globally lowering gates.
+
+### Cooldown exception expiry and pruning
+
+When an approved security-fix exception requires a narrow package-manager bypass (`minimumReleaseAgeExclude`, `exclude-newer-package`, `npmPreapprovedPackages`, or equivalent):
+
+- Scope the bypass to the exact package and version (or bounded upload timestamp) where the manager supports it.
+- Add an inline comment naming the expiry date (the date the pinned artifact reaches the global age gate) and the verified advisory ID: `# expires: YYYY-MM-DD (<advisory-id>)`.
+- Prune expired bypass entries whenever manifests, lockfiles, or package-manager configs are updated so temporary exceptions never become permanent holes.
 
 ## JavaScript and TypeScript manager selection
 
@@ -87,6 +95,14 @@ For high-risk repos:
 minimumReleaseAge: 20160
 ```
 
+Keep `trustPolicy: no-downgrade` and `blockExoticSubdeps: true` enabled even during urgent fixes. If an approved security advisory requires a narrow cooldown bypass, pin it to the exact fixed version with an inline expiry comment and prune it once the version clears `minimumReleaseAge`:
+
+```yaml
+# Temporary security-fix exception only; remove after expiry:
+# minimumReleaseAgeExclude:
+#   - example-pkg@1.2.4 # expires: 2027-01-15 (GHSA-xxxx-xxxx-xxxx)
+```
+
 Use:
 
 ```sh
@@ -114,7 +130,7 @@ approvedGitRepositories: []
 npmPublishProvenance: true
 ```
 
-Use `npmMinimalAgeGate: 14d` for high-risk dependency surfaces. Use `YARN_ENABLE_SCRIPTS=0 yarn install --immutable --immutable-cache --check-cache`. `--mode=skip-build` is a one-shot alternative that skips the build step. Berry has no `--ignore-scripts`; a freshly cloned repo will not have `enableScripts: false` unless you set the env var or flag. Use hardened mode especially for pull requests that modify manifests or lockfiles. Review `dependenciesMeta` script approvals, `packageExtensions`, `patch:` dependencies, plugins, `.pnp.cjs`, and approved Git repositories.
+Use `npmMinimalAgeGate: 14d` for high-risk dependency surfaces. Keep `npmPreapprovedPackages` empty by default; if an approved security-fix exception requires a temporary entry, annotate it with `# expires: YYYY-MM-DD (<advisory-id>)` and remove it once the release passes `npmMinimalAgeGate`. Use `YARN_ENABLE_SCRIPTS=0 yarn install --immutable --immutable-cache --check-cache`. `--mode=skip-build` is a one-shot alternative that skips the build step. Berry has no `--ignore-scripts`; a freshly cloned repo will not have `enableScripts: false` unless you set the env var or flag. Use hardened mode especially for pull requests that modify manifests or lockfiles. Review `dependenciesMeta` script approvals, `packageExtensions`, `patch:` dependencies, plugins, `.pnp.cjs`, and approved Git repositories.
 
 ## Bun
 
@@ -196,7 +212,15 @@ For high-risk repos:
 exclude-newer = "14 days"
 ```
 
-Use `exclude-newer-package` only for documented security-fix exceptions. For private indexes, prefer explicit package-to-index mappings and avoid dependency-confusion fallbacks:
+Use `exclude-newer-package` only for documented, approved security-fix exceptions, bound to the fixed release's timestamp with an inline expiry comment, and prune it once the artifact passes the global `exclude-newer` window:
+
+```toml
+# Temporary security-fix exception only; remove after expiry:
+# [tool.uv.exclude-newer-package]
+# example-pkg = "2027-01-01T00:00:00Z" # expires: 2027-01-15 (GHSA-xxxx-xxxx-xxxx)
+```
+
+For private indexes, prefer explicit package-to-index mappings and avoid dependency-confusion fallbacks:
 
 ```toml
 [[tool.uv.index]]

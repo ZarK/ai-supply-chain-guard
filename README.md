@@ -77,7 +77,7 @@ If your agent has a native skills directory, use that directory instead of `.age
 
 ## Bridge Instruction
 
-For tools that read repository instructions such as `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, Cursor rules, Windsurf rules, or similar files, add this bridge:
+For tools that read repository instructions such as `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `.agents/rules/`, Grok Build/Cursor rules, Devin/Windsurf rules, or similar files, add this bridge:
 
 ```md
 # Supply Chain Guard
@@ -97,7 +97,8 @@ The skill tells an agent to:
 
 - prefer no new dependency when existing code is enough
 - pin exact versions and preserve lockfiles
-- block or review young package releases before adoption
+- enforce Post-Bake Health and Quiescence on candidate releases (exact artifact age, un-superseded quiescent track tip, zero open advisories or deprecation/yank status, no provenance downgrade, and unpacked artifact diffing when adoption or provenance is low)
+- hold routine upgrades while the target track tip is baking or churning instead of stepping backward onto superseded versions, and triage security advisories by reachability with dated, pruned cooldown exceptions
 - disable lifecycle scripts by default
 - treat package-manager commands and project generators as code execution
 - verify signatures, provenance, attestations, repositories, workflows, refs, builders, and artifact digests where supported
@@ -115,7 +116,7 @@ Use the skill before touching any of these:
 - `npm`, `npx`, `pnpm`, `yarn`, `bun`, `deno`, `uv`, `pip`, `poetry`, `pipenv`, `cargo`, `go`, `mvn`, `gradle`, `dotnet`, `bundle`, `composer`, `pod`, package installers, or project generators
 - GitHub Actions, reusable workflows, workflow templates, CI caches, artifacts, release jobs, or publish pipelines
 - Dockerfiles, container image references, binary downloads, one-line shell installers, or generated toolchains
-- VS Code/Open VSX/Cursor/Windsurf/JetBrains extensions, MCP configs, AI-agent tools, or automation permissions
+- VS Code/Open VSX/JetBrains/Antigravity/Grok Build/Devin Desktop extensions, MCP configs, AI-agent tools, or automation permissions
 - active advisories, suspected compromise, publish or release authentication failures, suspicious dependency changes, unexpected scripts, new transitive sources, or suspected credential exposure
 
 ## Compatibility Pattern
@@ -158,7 +159,7 @@ For the deeper tutorial, read [`supply-chain-guard/references/threat-model-and-r
 
 - legitimate package releases that briefly ship malicious versions
 - install-time scripts, source builds, generators, and one-shot CLIs as code execution
-- package-age gates and cooldown exceptions for urgent security fixes
+- Post-Bake Health and Quiescence, three-path upgrade decisions, reachability-first advisory triage, and dated cooldown exceptions for urgent security fixes
 - provenance, trusted publishing, signatures, and attestations as identity/integrity signals rather than malware verdicts
 - GitHub Actions, reusable workflows, cache scopes, artifacts, tags, and release jobs as supply-chain dependencies
 - `pull_request_target`, poisoned caches, mutable action tags, and overbroad OIDC permissions
@@ -190,38 +191,34 @@ Tool behavior changes quickly. Prefer the tool's current documentation when it d
 
 | Tool | Best install target | Agent setup instruction |
 | --- | --- | --- |
-| Devin | `.agents/skills/supply-chain-guard/SKILL.md` | Commit the portable skill folder. Ask Devin to use `supply-chain-guard` before dependency, package-manager, CI, release, IDE-extension, MCP, or agent-tool work. |
-| Grok Bot | `.agents/skills/supply-chain-guard/` or `~/.agents/skills/supply-chain-guard/` | Copy the portable skill folder to the project path or the user path. On Windows the user path is still `~/.agents/skills/supply-chain-guard/`. Add an `AGENTS.md` bridge. Shared assistant workflows must consume that same skill folder. Do not create a second copy. |
-| Grok Build | `.agents/skills/supply-chain-guard/`, `.grok/skills/supply-chain-guard/`, or `~/.grok/skills/supply-chain-guard/` | Prefer the portable `.agents/skills/` folder. Native adapters are `.grok/skills/` and `~/.grok/skills/`. Grok Build also reads `~/.agents/skills/` and `AGENTS.md`. |
-| Claude Code | `.claude/skills/supply-chain-guard/SKILL.md` or `~/.claude/skills/supply-chain-guard/SKILL.md` | Copy the skill folder to Claude Code's skills directory. Add a `CLAUDE.md` bridge if the project also needs repository-level activation. |
-| OpenAI Codex / Codex CLI | `.agents/skills/supply-chain-guard/` or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder. Codex scans `.agents/skills` from the working directory up to the repository root. For user-wide use, copy the folder to `~/.agents/skills/`. |
-| GitHub Copilot Coding Agent / Copilot Chat | `.agents/skills/supply-chain-guard/`, `.github/skills/supply-chain-guard/`, `AGENTS.md`, and `.github/copilot-instructions.md` | Commit the portable skill folder. Copilot also loads `.github/skills/` and `.claude/skills/`. Keep the `AGENTS.md` and `.github/copilot-instructions.md` bridges. |
-| VS Code Copilot Agent Mode | `.agents/skills/supply-chain-guard/` or `.github/skills/supply-chain-guard/` plus `AGENTS.md` or `.github/instructions/*.instructions.md` | Commit the portable skill folder. Add a bridge that applies to manifests, lockfiles, workflows, Dockerfiles, release scripts, and agent/MCP config. |
-| Cursor | `.agents/skills/supply-chain-guard/` or `.cursor/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder. Cursor also loads `.cursor/skills/` and `~/.agents/skills/`. A `.cursor/rules` file may point at the installed `SKILL.md`. Do not fork the skill. |
-| Windsurf Cascade / Devin Desktop | `.agents/skills/supply-chain-guard/` plus `.devin/rules/` or `.windsurf/rules/` and `AGENTS.md` | Devin Desktop prefers `.devin/rules/` and still reads `.windsurf/rules/`. Keep the portable skill folder and an `AGENTS.md` bridge. |
-| Sourcegraph Amp | `.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder. Amp loads project skills from `.agents/skills/` and personal skills from `~/.agents/skills/` or `~/.config/agents/skills/`. |
-| Google Gemini CLI | `GEMINI.md` and/or `AGENTS.md` | Add the bridge to `GEMINI.md`. Keep the portable skill in `.agents/skills/`. |
-| Google Jules | `AGENTS.md` | Jules-compatible setup is the portable `AGENTS.md` bridge plus the skill folder. |
-| Replit Agent | `.agents/skills/supply-chain-guard/SKILL.md`, `replit.md`, or `custom_instruction/instructions.md` | Include the skill folder in project templates. Add the bridge to project or organization instructions. |
-| JetBrains Junie | `.agents/skills/supply-chain-guard/`, `.junie/skills/supply-chain-guard/`, and `.junie/AGENTS.md` or `AGENTS.md` | Keep the portable skill folder. Copy it to `.junie/skills/` when you want a Junie adapter. Add the bridge to `.junie/AGENTS.md` or root `AGENTS.md`. |
-| Kiro (formerly Amazon Q Developer CLI) | `.agents/skills/supply-chain-guard/`, `.kiro/skills/supply-chain-guard/`, or `~/.kiro/skills/supply-chain-guard/` | Prefer the portable folder. Copy it to `.kiro/skills/` or `~/.kiro/skills/` as a Kiro adapter. Keep an `AGENTS.md` bridge. Steering files are not a second copy of the skill. |
-| Factory Droid | `.agents/skills/supply-chain-guard/`, `.factory/skills/supply-chain-guard/SKILL.md`, or `AGENTS.md` | Prefer the portable folder. Factory also loads `.factory/skills/` and `~/.agents/skills/`. Keep an `AGENTS.md` bridge. |
-| OpenCode | `.agents/skills/supply-chain-guard/`, `.opencode/skills/supply-chain-guard/`, or `AGENTS.md` | Commit the portable skill folder. OpenCode also loads `.opencode/skills/` and `~/.agents/skills/`. Keep an `AGENTS.md` bridge. |
-| OpenHands | `.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Prefer `.agents/skills/`. Legacy `.openhands/skills/` and `.openhands/microagents/` still load. Do not put dependency install commands in setup scripts unless they pass this skill's review. |
-| Aider | `CONVENTIONS.md` or configured read files | Add the bridge to `CONVENTIONS.md` or configure Aider to read a small file that points at `SKILL.md`. |
-| Cline | `.clinerules/supply-chain-guard.md` | Add a Cline rule with the bridge and keep the full skill in `.agents/skills/`. |
-| Roo Code | Unsupported | The Roo Code extension shut down on 15 May 2026. Keep the portable skill folder and `AGENTS.md` for other tools. Do not add Roo-only rule files. |
-| Kilo Code | `.kilocode/rules/supply-chain-guard.md` and/or `AGENTS.md` | Add a Kilo rule with the bridge and keep the portable skill folder in the repository. |
-| Continue | `.continue/rules/supply-chain-guard.md` | Add a Continue rule that points to `.agents/skills/supply-chain-guard/SKILL.md`. |
-| Qodo IDE plugin (formerly Qodo Gen) | Chat preferences custom instructions or `~/.qodo/agents/*.toml` | Add the bridge under custom instructions, or create a custom agent TOML whose instructions point at the skill. |
-| Tabnine Agent | `.tabnine/agent/commands/` or chat custom instructions | Create a custom command such as `/supply-chain-guard` that points at `SKILL.md`, or paste the bridge into custom instructions if available. |
-| Warp Agent Mode | `.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder. Warp also reads `.warp/skills/` and `~/.agents/skills/`. `AGENTS.md` remains the project rules file. |
-| Zed Agent / ACP agents | `.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder. Zed loads project skills from `.agents/skills/` and user skills from `~/.agents/skills/`. Keep `AGENTS.md` for ACP agents that do not load skills. |
-| Goose | `.agents/skills/supply-chain-guard/SKILL.md`, `~/.agents/skills/supply-chain-guard/SKILL.md`, `AGENTS.md`, or `.goosehints` | Goose supports portable skills. Use project install for repos and global install for user-wide protection. |
-| SWE-agent | Task prompt or harness-level instruction file | Include the bridge in the task prompt or harness instructions and mount the skill folder into the workspace. |
-| Augment Code | `.augment/rules/` or `AGENTS.md` | Add a rule or guideline with the bridge and keep the full skill in `.agents/skills/`. |
-| Trae | `.agents/skills/supply-chain-guard/` or `.trae/skills/supply-chain-guard/` | Prefer the portable folder. If the client supports a native skills directory, copy the folder there too. |
-| Mistral Vibe | `.agents/skills/supply-chain-guard/`, `.vibe/skills/supply-chain-guard/SKILL.md`, or `~/.vibe/skills/supply-chain-guard/SKILL.md` | Prefer the portable folder. Vibe also loads `.vibe/skills/` and `~/.vibe/skills/`. Keep an `AGENTS.md` bridge. |
+| Google Antigravity | `.agents/skills/supply-chain-guard/` or `~/.gemini/config/skills/supply-chain-guard/` plus `AGENTS.md`, `GEMINI.md`, or `.agents/rules/` | Commit the portable skill folder in `.agents/skills/` (walked up to the repository root). For personal cross-project use, install in `~/.gemini/config/skills/` or `~/.agents/skills/`. Add a bridge in `AGENTS.md`, `GEMINI.md`, or `.agents/rules/`. |
+| Claude Code | `.claude/skills/supply-chain-guard/SKILL.md` or `~/.claude/skills/supply-chain-guard/SKILL.md` | Copy or symlink `.agents/skills/supply-chain-guard/` into `.claude/skills/supply-chain-guard/` (or `~/.claude/skills/supply-chain-guard/` for personal use). Add a `CLAUDE.md` bridge if the project also needs repository-level activation. |
+| OpenAI Codex / Codex CLI | `.agents/skills/supply-chain-guard/` or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder. Codex scans `.agents/skills/` from the working directory up to the repository root and follows symlinked skill folders. For user-wide use across the CLI, IDE extension, and desktop app, install in `~/.agents/skills/`. |
+| GitHub Copilot (Cloud Agent, CLI, and VS Code) | `.agents/skills/supply-chain-guard/`, `.github/skills/supply-chain-guard/`, or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md`, `.github/copilot-instructions.md`, or `.github/instructions/*.instructions.md` | Commit the portable skill folder. Copilot also loads `.github/skills/` and `.claude/skills/` in repositories, plus `~/.copilot/skills/` and `~/.agents/skills/` for personal use. Keep `AGENTS.md` and Copilot instruction bridges scoped to manifests, lockfiles, workflows, Dockerfiles, release scripts, and agent/MCP config. |
+| Grok Build (Agents Window / formerly Cursor, and Terminal UI) | `.agents/skills/supply-chain-guard/`, `.grok/skills/supply-chain-guard/`, or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder for Agents Window (which reads `.agents/skills/` and `.cursor/skills/`). Terminal UI reads `.grok/skills/`, `.claude/skills/`, and `AGENTS.md`. Use `~/.agents/skills/` for a single personal location read by both surfaces. Optional rule bridges live in `.cursor/rules/*.mdc` or `.grok/rules/`. |
+| Devin (Cloud, CLI, and Desktop / formerly Windsurf) | `.agents/skills/supply-chain-guard/`, `~/.config/devin/skills/supply-chain-guard/`, or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder; Devin Cloud, Devin CLI, and Devin Desktop all load `.agents/skills/` and `.devin/skills/` (plus legacy `.windsurf/skills/`). Keep an `AGENTS.md` bridge; Devin Desktop and CLI also read `.devin/rules/` and legacy `.windsurf/rules/`. |
+| Amp (Sourcegraph) | `.agents/skills/supply-chain-guard/` or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder. Amp loads project skills from `.agents/skills/` (and `.claude/skills/`) and personal skills from `~/.config/agents/skills/`, `~/.agents/skills/`, or `~/.config/amp/skills/`. |
+| Google Gemini CLI | `.agents/skills/supply-chain-guard/`, `.gemini/skills/supply-chain-guard/`, or `~/.agents/skills/supply-chain-guard/` plus `GEMINI.md` | Commit the portable skill folder. Gemini CLI natively discovers workspace skills in `.agents/skills/` and `.gemini/skills/`, and user skills in `~/.agents/skills/` and `~/.gemini/skills/`. Add a `GEMINI.md` bridge for always-on context. |
+| Google Jules | `AGENTS.md` plus `.agents/skills/supply-chain-guard/` | Keep the portable skill folder in the repository and add the bridge to root `AGENTS.md` so Jules reads and follows `SKILL.md` during cloud tasks. |
+| Replit Agent | `.agents/skills/supply-chain-guard/SKILL.md` plus `replit.md` | Commit the portable skill folder in `.agents/skills/` (or import it into Workspace Skills under Settings > Customization > Skills). Add a bridge in `replit.md` or workspace custom instructions. |
+| JetBrains Junie (IDEs, CLI, and Air) | `.agents/skills/supply-chain-guard/`, `.junie/skills/supply-chain-guard/`, or `~/.agents/skills/supply-chain-guard/` plus `.junie/AGENTS.md` or `AGENTS.md` | Commit the portable skill folder. Junie loads `.agents/skills/` and `.junie/skills/` (plus `~/.agents/skills/` and `~/.junie/skills/` globally) across JetBrains IDEs, Junie CLI, and JetBrains Air. Add the bridge to `.junie/AGENTS.md` or root `AGENTS.md`. |
+| Kiro | `.agents/skills/supply-chain-guard/`, `.kiro/skills/supply-chain-guard/`, or `~/.kiro/skills/supply-chain-guard/` plus `AGENTS.md` | Prefer `.agents/skills/` (loaded natively by Kiro CLI 3.7.1+ alongside `~/.agents/skills/`) and copy or symlink to `.kiro/skills/` or `~/.kiro/skills/` when using Kiro IDE. Keep an `AGENTS.md` or steering bridge rather than duplicating the skill. |
+| Factory Droid | `.agents/skills/supply-chain-guard/`, `.factory/skills/supply-chain-guard/`, or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Prefer the portable folder. Droid loads `.agents/skills/`, `.factory/skills/`, `~/.agents/skills/`, and `~/.factory/skills/`. Keep an `AGENTS.md` bridge. |
+| OpenCode | `.agents/skills/supply-chain-guard/`, `.opencode/skills/supply-chain-guard/`, or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder. OpenCode loads `.agents/skills/`, `.opencode/skills/`, and `.claude/skills/` in projects, plus `~/.agents/skills/` and `~/.config/opencode/skills/` globally. Keep an `AGENTS.md` bridge. |
+| OpenHands | `.agents/skills/supply-chain-guard/` or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Prefer `.agents/skills/` (and `~/.agents/skills/` for user skills); legacy `.openhands/skills/` and `.openhands/microagents/` still load. Do not put dependency install commands in setup scripts unless they pass this skill's review. |
+| Cline | `.cline/skills/supply-chain-guard/SKILL.md` or `~/.cline/skills/supply-chain-guard/SKILL.md` plus `AGENTS.md` or `.clinerules/` | Copy or symlink `.agents/skills/supply-chain-guard/` into `.cline/skills/supply-chain-guard/` (or `~/.cline/skills/supply-chain-guard/` globally; Cline also reads `.claude/skills/`). Keep an `AGENTS.md` or `.clinerules/` bridge. |
+| Kilo Code | `.agents/skills/supply-chain-guard/`, `.kilo/skills/supply-chain-guard/`, or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` or `.kilo/rules/` | Commit the portable skill folder. Kilo Code loads `.agents/skills/` and `~/.agents/skills/` by default alongside `.kilo/skills/` and `~/.kilo/skills/`. Keep an `AGENTS.md` or `.kilo/rules/` bridge. |
+| Continue | `.continue/rules/supply-chain-guard.md` | Add a Continue rule with the bridge pointing to `.agents/skills/supply-chain-guard/SKILL.md` and keep the full skill in `.agents/skills/`. |
+| Aider | `CONVENTIONS.md` or configured read files (`.aider.conf.yml`) | Add the bridge to `CONVENTIONS.md` or configure Aider (`read: CONVENTIONS.md`) to load a small file that points at `.agents/skills/supply-chain-guard/SKILL.md`. |
+| Tabnine Agent | `.tabnine/guidelines/supply-chain-guard.md` (IDE) or `.agents/skills/supply-chain-guard/` (Tabnine Plugin for OpenCode) | For Tabnine Agent in IDEs, place the bridge in `.tabnine/guidelines/` (or `~/.tabnine/guidelines/`). For CLI use via Tabnine Plugin for OpenCode (which replaced the deprecated Tabnine CLI), commit the portable skill folder in `.agents/skills/`. |
+| Warp Agent Mode | `.agents/skills/supply-chain-guard/` or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder. Warp reads `.agents/skills/` (recommended), `.warp/skills/`, and other major tool skill directories, plus `~/.agents/skills/` globally. `AGENTS.md` remains the project rules file. |
+| Zed Agent / ACP agents | `.agents/skills/supply-chain-guard/` or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder. Zed loads project skills from `.agents/skills/` and user skills from `~/.agents/skills/`. Keep `AGENTS.md` for ACP agents that do not load skills. |
+| Goose | `.agents/skills/supply-chain-guard/`, `~/.agents/skills/supply-chain-guard/`, `AGENTS.md`, or `.goosehints` | Commit the portable skill folder for project scope or install in `~/.agents/skills/` for global use (Goose also reads `.goose/skills/` and `.claude/skills/`). Keep an `AGENTS.md` or `.goosehints` bridge. |
+| Augment Code / Harness Cosmos (Auggie) | `.agents/skills/supply-chain-guard/`, `.augment/skills/supply-chain-guard/`, or `~/.agents/skills/supply-chain-guard/` plus `.augment/rules/` or `AGENTS.md` | Commit the portable skill folder. Auggie CLI discovers `.agents/skills/`, `.augment/skills/`, and `.claude/skills/` up to the repository root, plus `~/.agents/skills/` and `~/.augment/skills/` globally. Keep an `AGENTS.md` or `.augment/rules/` bridge. |
+| TRAE | `.trae/skills/supply-chain-guard/SKILL.md` or `.agents/skills/supply-chain-guard/` | Keep the portable skill folder in `.agents/skills/` and copy or symlink it to `.trae/skills/supply-chain-guard/` for native TRAE discovery (or import it via Settings > Skills & Commands). |
+| Mistral Vibe | `.agents/skills/supply-chain-guard/`, `.vibe/skills/supply-chain-guard/`, or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Prefer the portable folder. Vibe loads `.agents/skills/` and `.vibe/skills/` in projects, plus `~/.agents/skills/` and `~/.vibe/skills/` globally. Keep an `AGENTS.md` bridge. |
+| OpenClaw | `.agents/skills/supply-chain-guard/` or `~/.agents/skills/supply-chain-guard/` | Commit the portable skill folder inside the workspace `.agents/skills/` directory, or install in `~/.agents/skills/` for personal use across workspaces using the default `~/.openclaw` state directory. |
+| Pi | `.agents/skills/supply-chain-guard/` or `~/.agents/skills/supply-chain-guard/` plus `AGENTS.md` | Commit the portable skill folder. Pi discovers `.agents/skills/` from the working directory up to the repository root and loads personal skills from `~/.agents/skills/`. |
 
 ## Sources And References
 
@@ -232,38 +229,42 @@ Skill format and repository instructions:
 
 Agent and editor setup references:
 
-- [Devin Docs: Skills](https://docs.devin.ai/product-guides/skills)
-- [Grok Build Docs: Skills, Plugins, and Marketplaces](https://docs.x.ai/build/features/skills-plugins-marketplaces)
+- [Google Antigravity Docs: Agent skills](https://antigravity.google/docs/skills/)
+- [Google Antigravity Docs: Rules](https://antigravity.google/docs/rules/)
 - [Claude Code Docs: Skills](https://code.claude.com/docs/en/skills)
-- [Codex Docs: Build skills](https://learn.chatgpt.com/codex/build-skills)
-- [Goose Docs: Using skills](https://goose-docs.ai/docs/guides/context-engineering/using-skills/)
+- [Codex Docs: Build skills](https://learn.chatgpt.com/docs/build-skills)
+- [GitHub Docs: Agent skills](https://docs.github.com/en/copilot/concepts/customizations/agent-skills)
 - [GitHub Docs: Repository custom instructions for Copilot](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions)
-- [GitHub Docs: About agent skills](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills)
-- [Cursor Docs: Skills](https://cursor.com/docs/skills)
-- [Cursor Docs: Rules](https://cursor.com/docs/rules)
-- [Devin Desktop Docs: Memories and Rules](https://docs.devin.ai/desktop/cascade/memories)
-- [Gemini CLI Docs: GEMINI.md context files](https://google-gemini.github.io/gemini-cli/docs/cli/gemini-md.html)
-- [Replit Docs: custom templates and skills](https://docs.replit.com/teams/custom-templates)
-- [JetBrains Docs: Junie guidelines](https://www.jetbrains.com/help/ai-assistant/junie-agent.html)
+- [VS Code Docs: Agent Skills](https://code.visualstudio.com/docs/agent-customization/agent-skills)
+- [Grok Build Docs: Agent skills (Agents Window)](https://docs.grok.com/build/agents-window/skills)
+- [Grok Build Docs: Rules (Agents Window)](https://docs.grok.com/build/agents-window/rules)
+- [Grok Build Docs: Skills, plugins, and marketplaces (Terminal UI)](https://docs.grok.com/build/features/skills-plugins-marketplaces)
+- [Devin Docs: Skills](https://docs.devin.ai/product-guides/skills)
+- [Devin Desktop Docs: Devin Local Customizations](https://docs.devin.ai/desktop/devin-local/customizations)
+- [Amp Docs: Skills](https://ampcode.com/docs/customize/skills)
+- [Gemini CLI Docs: Agent Skills](https://geminicli.com/docs/cli/skills/)
+- [Google Jules Docs: Environment setup](https://jules.google/docs/environment/)
+- [Replit Docs: Agent Skills](https://docs.replit.com/features/agent/skills)
 - [Junie Docs: Agent skills](https://junie.jetbrains.com/docs/agent-skills.html)
-- [OpenHands Docs: Skills](https://docs.openhands.dev/overview/skills)
-- [Cline Docs: Cline Rules](https://docs.cline.bot/customization/cline-rules)
-- [Continue Docs: Rules](https://docs.continue.dev/customize/rules)
-- [Kilo Code Docs: rules and AGENTS.md migration](https://kilo.ai/docs/getting-started/migrating)
-- [Aider Docs: conventions files](https://aider.chat/docs/usage/conventions.html)
-- [Qodo Docs: Agent TOML files](https://docs.qodo.ai/qodo-ide/agent/workflows/agent-toml-file)
-- [Tabnine Docs: Custom commands](https://docs.tabnine.com/main/getting-started/tabnine-cli/features/commands)
-- [Sourcegraph Amp Manual](https://ampcode.com/manual)
-- [Factory Docs: Skills](https://docs.factory.ai/cli/configuration/skills)
-- [Factory Docs: AGENTS.md](https://docs.factory.ai/cli/configuration/agents-md)
-- [OpenCode Docs: Agent Skills](https://opencode.ai/docs/skills/)
 - [Kiro Docs: Agent Skills](https://kiro.dev/docs/skills/)
-- [Mistral Docs: Vibe CLI Skills](https://docs.mistral.ai/vibe/code/cli/skills)
-- [Google Jules Docs: Getting started](https://jules.google/docs/)
-- [Augment Docs: Rules and Guidelines](https://docs.augmentcode.com/setup-augment/guidelines)
-- [Zed Docs: Skills](https://zed.dev/docs/ai/skills)
+- [Factory Docs: Skills](https://docs.factory.com/harness/skills)
+- [Factory Docs: AGENTS.md](https://docs.factory.com/harness/agents-md)
+- [OpenCode Docs: Skills](https://opencode.ai/docs/skills/)
+- [OpenHands Docs: Skills](https://docs.openhands.dev/overview/skills)
+- [Cline Docs: Skills](https://docs.cline.bot/customization/skills)
+- [Kilo Code Docs: Skills](https://kilo.ai/docs/customize/skills)
+- [Continue Docs: Rules](https://docs.continue.dev/customize/rules)
+- [Aider Docs: Conventions files](https://aider.chat/docs/usage/conventions.html)
+- [Tabnine Docs: Agent Guidelines](https://docs.tabnine.com/main/getting-started/tabnine-agent/guidelines)
+- [Tabnine Docs: Tabnine Plugin for OpenCode](https://docs.tabnine.com/main/getting-started/tabnine-plugin-for-opencode)
 - [Warp Docs: Skills for agents](https://docs.warp.dev/agents/capabilities/skills/)
-- [Roo Code Docs: Extension shutdown](https://roocodeinc.github.io/Roo-Code/)
+- [Zed Docs: Skills](https://zed.dev/docs/ai/skills)
+- [Goose Docs: Agent Skills](https://goose-docs.ai/docs/guides/context-engineering/using-skills/)
+- [Augment / Cosmos Docs: Agent Skills](https://docs.augmentcode.com/cli/skills)
+- [TRAE Docs: Skills](https://docs.trae.ai/ide/skills)
+- [Mistral Docs: Vibe CLI Skills](https://docs.mistral.ai/vibe/code/cli/skills)
+- [OpenClaw Docs: Skills](https://docs.openclaw.ai/tools/skills)
+- [Pi Docs: Skills](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/skills.md)
 
 Incident case studies:
 
