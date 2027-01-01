@@ -45,17 +45,23 @@ curl -fsSL --proto '=https' --proto-redir '=https' -X POST https://api.osv.dev/v
   -H 'Content-Type: application/json' \
   -d '{"package":{"ecosystem":"npm","name":"<pkg>"},"version":"<version>"}'
 
-# Adoption-adjusted unpacked artifact diff in a disposable directory (zero script execution)
-tmp="$(mktemp -d)"
-tarball_url="$(npm view "<pkg>@<version>" dist.tarball)"
-expected_integrity="$(npm view "<pkg>@<version>" dist.integrity)"
-test -n "$tarball_url" && test -n "$expected_integrity"
-curl -fsSL --proto '=https' --proto-redir '=https' "$tarball_url" -o "$tmp/pkg.tgz"
-actual_integrity="sha512-$(openssl dgst -sha512 -binary "$tmp/pkg.tgz" | openssl base64 -A)"
-test "$actual_integrity" = "$expected_integrity"
-# Inspect archive entries for unexpected symlinks or special files before unpacking, and diff with --no-dereference
-tar -tvzf "$tmp/pkg.tgz"
-mkdir -p "$tmp/unpacked" && tar -xzf "$tmp/pkg.tgz" -C "$tmp/unpacked"
+# Adoption-adjusted artifact download and SHA-512 verification in a disposable directory (zero script execution)
+tmp="$(mktemp -d)" && (
+  set -euo pipefail
+  tarball_url="$(npm view "<pkg>@<version>" dist.tarball)"
+  expected_integrity="$(npm view "<pkg>@<version>" dist.integrity)"
+  test -n "$tarball_url" && test -n "$expected_integrity"
+  curl -fsSL --proto '=https' --proto-redir '=https' "$tarball_url" -o "$tmp/pkg.tgz"
+  actual_integrity="sha512-$(openssl dgst -sha512 -binary "$tmp/pkg.tgz" | openssl base64 -A)"
+  test "$actual_integrity" = "$expected_integrity" || { echo "Integrity mismatch" >&2; exit 1; }
+  # Inspect archive entries for unexpected symlinks, hardlinks, special files, or traversal paths before unpacking
+  tar -tvzf "$tmp/pkg.tgz"
+  printf 'Verified archive at: %s/pkg.tgz\n' "$tmp"
+)
+
+# Only after reviewing the archive listing above, unpack and diff with --no-dereference:
+# mkdir -p "$tmp/unpacked" && tar -xzf "$tmp/pkg.tgz" -C "$tmp/unpacked"
+# diff -ru --no-dereference "$prev_unpacked" "$tmp/unpacked"
 ```
 
 - Install exact versions only, for example `npm install --save-exact --ignore-scripts <pkg>@<version>`.
@@ -88,6 +94,7 @@ Before adding packages:
 - Query PyPI JSON metadata for the full release timeline (quiescence), each selected file's `upload_time_iso_8601`, file hashes, `yanked` status, PEP 740 provenance when published, and OSV advisories. A later wheel on an old version is a new artifact:
 
 ```sh
+# Run curl|jq pipelines with set -o pipefail (and construct OSV JSON with jq -n --arg in scripts)
 # Full release timeline, per-file upload_time_iso_8601, yanked status, and SHA-256 digests
 curl -fsSL --proto '=https' --proto-redir '=https' "https://pypi.org/pypi/<pkg>/json" | jq '{
   latest: .info.version,
@@ -146,6 +153,7 @@ Before adding crates:
 - Query crates.io metadata for the recent versions timeline (quiescence), `created_at`, `yanked` status, `recent_downloads`, repository, owners, checksums, and OSV advisories:
 
 ```sh
+# Run curl|jq pipelines with set -o pipefail (and construct OSV JSON with jq -n --arg in scripts)
 # Versions timeline, created_at, yanked status, checksums, and adoption signal (include a descriptive User-Agent)
 curl -fsSL --proto '=https' --proto-redir '=https' -A "supply-chain-review" "https://crates.io/api/v1/crates/<crate>" | jq '{
   crate: .crate.id,

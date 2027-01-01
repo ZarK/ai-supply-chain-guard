@@ -153,7 +153,7 @@ Search manifests and lockfiles for:
 - `git+`, `github:`, `http:`, `https:`, `file:`, `link:`, `workspace:*`, `patch:`, and `portal:` specifiers.
 - New `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pnpmfile.cjs`, `patches/`, `.pnp.cjs`, or package-manager hook files.
 - Lockfile entries with changed `resolved`, `integrity`, `checksum`, `dependencies`, `optionalDependencies`, provenance subject, source reference, or package registry host.
-- Expired or un-annotated `minimumReleaseAgeExclude`, `npmPreapprovedPackages`, or `trustPolicyExclude` entries that no longer correspond to an active cooldown window.
+- Expired or un-annotated cooldown-window exceptions (`minimumReleaseAgeExclude`, `minimumReleaseAgeExcludes`, `npmPreapprovedPackages`) or stale provenance-downgrade exceptions (`trustPolicyExclude`) that are no longer justified.
 
 Useful local searches:
 
