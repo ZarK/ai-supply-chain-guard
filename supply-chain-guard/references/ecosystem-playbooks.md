@@ -38,20 +38,21 @@ npm view <pkg> time dist-tags --json
 npm view <pkg>@<version> deprecated dist.tarball dist.integrity dist.attestations repository maintainers scripts --json
 
 # Registry provenance attestations (URL-encode '/' as '%2F' for scoped packages)
-curl -fsSL --proto '=https' --proto-redir '=https' "https://registry.npmjs.org/-/npm/v1/attestations/<pkg>@<version>"
+curl -fsSL --proto '=https' --proto-redir '=https' -- "https://registry.npmjs.org/-/npm/v1/attestations/<pkg>@<version>"
 
-# OSV advisory query for the exact candidate version
-curl -fsSL --proto '=https' --proto-redir '=https' -X POST https://api.osv.dev/v1/query \
-  -H 'Content-Type: application/json' \
-  -d '{"package":{"ecosystem":"npm","name":"<pkg>"},"version":"<version>"}'
+# OSV advisory query for the exact candidate version (in scripts, build JSON with jq -n --arg)
+curl -fsSL --proto '=https' --proto-redir '=https' -X POST -H 'Content-Type: application/json' \
+  -d '{"package":{"ecosystem":"npm","name":"<pkg>"},"version":"<version>"}' \
+  -- https://api.osv.dev/v1/query
 
 # Adoption-adjusted artifact download and SHA-512 verification in a disposable directory (zero script execution)
 tmp="$(mktemp -d)" && (
   set -euo pipefail
   tarball_url="$(npm view "<pkg>@<version>" dist.tarball)"
   expected_integrity="$(npm view "<pkg>@<version>" dist.integrity)"
-  test -n "$tarball_url" && test -n "$expected_integrity"
-  curl -fsSL --proto '=https' --proto-redir '=https' "$tarball_url" -o "$tmp/pkg.tgz"
+  case "$tarball_url" in https://*) ;; *) echo "Unexpected tarball URL" >&2; exit 1 ;; esac
+  case "$expected_integrity" in sha512-*) ;; *) echo "Unexpected integrity format" >&2; exit 1 ;; esac
+  curl -fsSL --proto '=https' --proto-redir '=https' -o "$tmp/pkg.tgz" -- "$tarball_url"
   actual_integrity="sha512-$(openssl dgst -sha512 -binary "$tmp/pkg.tgz" | openssl base64 -A)"
   test "$actual_integrity" = "$expected_integrity" || { echo "Integrity mismatch" >&2; exit 1; }
   # Inspect archive entries for unexpected symlinks, hardlinks, special files, or traversal paths before unpacking
@@ -96,7 +97,7 @@ Before adding packages:
 ```sh
 # Run curl|jq pipelines with set -o pipefail (and construct OSV JSON with jq -n --arg in scripts)
 # Full release timeline, per-file upload_time_iso_8601, yanked status, and SHA-256 digests
-curl -fsSL --proto '=https' --proto-redir '=https' "https://pypi.org/pypi/<pkg>/json" | jq '{
+curl -fsSL --proto '=https' --proto-redir '=https' -- "https://pypi.org/pypi/<pkg>/json" | jq '{
   latest: .info.version,
   yanked: .info.yanked,
   releases: (.releases | to_entries | map({
@@ -106,12 +107,12 @@ curl -fsSL --proto '=https' --proto-redir '=https' "https://pypi.org/pypi/<pkg>/
 }'
 
 # PEP 740 provenance attestation for a specific file (when published)
-curl -fsSL --proto '=https' --proto-redir '=https' "https://pypi.org/integrity/<pkg>/<version>/<filename>/provenance"
+curl -fsSL --proto '=https' --proto-redir '=https' -- "https://pypi.org/integrity/<pkg>/<version>/<filename>/provenance"
 
 # OSV advisory query for the exact candidate version
-curl -fsSL --proto '=https' --proto-redir '=https' -X POST https://api.osv.dev/v1/query \
-  -H 'Content-Type: application/json' \
-  -d '{"package":{"ecosystem":"PyPI","name":"<pkg>"},"version":"<version>"}'
+curl -fsSL --proto '=https' --proto-redir '=https' -X POST -H 'Content-Type: application/json' \
+  -d '{"package":{"ecosystem":"PyPI","name":"<pkg>"},"version":"<version>"}' \
+  -- https://api.osv.dev/v1/query
 ```
 
 - For low-adoption or unprovenanced Python packages, download the exact wheel (`pip download --no-deps --only-binary=:all: <pkg>==<version>`) into a disposable directory, verify its SHA-256 against PyPI metadata, inspect archive listings (`unzip -Z`) for symlinks or special files, unpack without running build backends, and diff with `--no-dereference` against the previously locked wheel or upstream tag.
@@ -155,7 +156,7 @@ Before adding crates:
 ```sh
 # Run curl|jq pipelines with set -o pipefail (and construct OSV JSON with jq -n --arg in scripts)
 # Versions timeline, created_at, yanked status, checksums, and adoption signal (include a descriptive User-Agent)
-curl -fsSL --proto '=https' --proto-redir '=https' -A "supply-chain-review" "https://crates.io/api/v1/crates/<crate>" | jq '{
+curl -fsSL --proto '=https' --proto-redir '=https' -A "supply-chain-review" -- "https://crates.io/api/v1/crates/<crate>" | jq '{
   crate: .crate.id,
   recent_downloads: .crate.recent_downloads,
   repository: .crate.repository,
@@ -163,9 +164,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' -A "supply-chain-review" "htt
 }'
 
 # OSV advisory query for the exact candidate version
-curl -fsSL --proto '=https' --proto-redir '=https' -X POST https://api.osv.dev/v1/query \
-  -H 'Content-Type: application/json' \
-  -d '{"package":{"ecosystem":"crates.io","name":"<crate>"},"version":"<version>"}'
+curl -fsSL --proto '=https' --proto-redir '=https' -X POST -H 'Content-Type: application/json' \
+  -d '{"package":{"ecosystem":"crates.io","name":"<crate>"},"version":"<version>"}' \
+  -- https://api.osv.dev/v1/query
 ```
 
 - For low-adoption crates or crates with `build.rs` or proc macros, fetch the `.crate` archive into a disposable directory, verify its SHA-256 checksum against crates.io metadata, inspect archive entries (`tar -tvzf`) for unexpected symlinks or special files, unpack it without running Cargo builds, and diff with `--no-dereference` against the previously locked crate or upstream tag.

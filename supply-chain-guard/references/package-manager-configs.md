@@ -212,12 +212,12 @@ For high-risk repos:
 exclude-newer = "14 days"
 ```
 
-Use `exclude-newer-package` only for documented, approved security-fix exceptions, bound to the fixed release's timestamp with an inline expiry comment, and prune it once the artifact passes the global `exclude-newer` window:
+Use `exclude-newer-package` only for documented, approved security-fix exceptions, bound to a strict `<` cutoff just after the fixed release's upload timestamp with an inline expiry comment, and prune it once the artifact passes the global `exclude-newer` window (in `uv.toml`, use `[exclude-newer-package]` instead of `[tool.uv.exclude-newer-package]`):
 
 ```toml
-# Temporary security-fix exception only; remove after expiry:
+# Temporary security-fix exception only (pyproject.toml); remove after expiry:
 # [tool.uv.exclude-newer-package]
-# example-pkg = "2027-01-01T00:00:00Z" # expires: 2027-01-15 (GHSA-xxxx-xxxx-xxxx)
+# example-pkg = "2027-01-01T00:00:01Z" # expires: 2027-01-15 (GHSA-xxxx-xxxx-xxxx)
 ```
 
 For private indexes, prefer explicit package-to-index mappings and avoid dependency-confusion fallbacks:
