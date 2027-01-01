@@ -15,7 +15,16 @@ Where supported, enforce the 7-day/14-day age policy in package-manager configur
 - pip 26.1+: `--uploaded-prior-to=P7D` or `P14D` where the package index provides upload-time metadata.
 - Poetry 2.4+: `solver.min-release-age = 7` (days). Poetry ignores a version when any of its distribution files is younger than the gate.
 
-Cooldowns can delay urgent vulnerability fixes, and calendar age alone does not detect superseded, deprecated, yanked, or vulnerable releases. Combine native age gates with the Post-Bake Health and Quiescence checks and three-path decision rules in `SKILL.md` instead of stepping backward blindly or globally lowering gates.
+Cooldowns can delay urgent vulnerability fixes, and calendar age alone does not detect rapid-hotfixed, deprecated, yanked, or vulnerable releases. Combine native age gates with the Post-Bake Health checks and three-path decision rules in `SKILL.md` instead of stepping backward blindly or globally lowering gates.
+
+### Risk-tiered cooldowns and avoiding livelock
+
+Fast-moving active upstreams that ship routine releases on a 6–7 day cadence can livelock if an overly rigid "must still be the un-superseded tip today" check is combined with a 7–14 day cooldown: by the time version `V` reaches the age gate, the next routine release `V_next` has already landed and reset the tip's age clock to zero. Avoid livelock without weakening security by choosing one of two safe patterns:
+
+- **Risk-tiered floor (7-day mechanical floor + 14-day targeted high-risk gate):** Projects enforcing `ignore-scripts=true` and `strictDepBuilds: true` (or the manager equivalent — zero unreviewed third-party lifecycle script execution, alongside `trustPolicy: no-downgrade` and `blockExoticSubdeps: true` where supported) can safely set the mechanical package-manager and dependency-bot floor to **7 days** (`minimumReleaseAge: 10080` in pnpm, `min-release-age=7` in npm, `npmMinimalAgeGate: 7d` in Yarn Berry, `minimumReleaseAge = 604800` in Bun, `minimumDependencyAge: "P7D"` in Deno, `exclude-newer = "7 days"` in uv, `--uploaded-prior-to=P7D` in pip, `cooldown.default-days: 7` in Dependabot) while enforcing the **14-day** gate in CI/review specifically on high-risk packages (`allowBuilds` / script-bearing packages, native binaries, privileged runtimes, build/packaging/CI tooling, auth/crypto/networking, installers, or transitive-heavy packages).
+- **Uniform 14-day mechanical floor paired with Check #2(b) survived-bake evaluation:** Projects that prefer a uniform **14-day** mechanical floor (`minimumReleaseAge: 20160`, `min-release-age=14`, `npmMinimalAgeGate: 14d`, `minimumReleaseAge = 1209600`, `exclude-newer = "14 days"`, etc.) avoid livelock by evaluating candidates under `SKILL.md` Check #2(b): a release `V` that cleared the 14-day Exact Artifact Age gate and stood un-patched as the tip of its `major.minor` track for at least **5 full days** (**7 full days** for high-risk dependencies) before routine cadence moved on merges cleanly once OSV/GHSA/NVD and changelog/diff checks confirm newer still-baking patches are routine maintenance rather than security or consumer-affecting regression fixes.
+
+Under either pattern, never lower the mechanical floor below 7 days to work around rapid release cadence, and continue holding rapid-hotfixed releases (`lifespan_as_tip < 5 days`, or `< 7 days` for high-risk) and regression- or security-superseded releases.
 
 ### Cooldown exception expiry and pruning
 
@@ -89,11 +98,13 @@ verifyDepsBeforeRun: error
 savePrefix: ""
 ```
 
-For high-risk repos:
+For high-risk repos (or when enforcing a uniform 14-day mechanical floor paired with `SKILL.md` Check #2(b) survived-bake evaluation so fast-moving upstreams do not livelock):
 
 ```yaml
 minimumReleaseAge: 20160
 ```
+
+Projects enforcing `--ignore-scripts` and `strictDepBuilds: true` (zero unreviewed third-party lifecycle script execution) can alternatively keep `minimumReleaseAge: 10080` (7 days) as the mechanical floor while enforcing the 14-day gate in review/CI specifically on high-risk packages (`allowBuilds`, native binaries, privileged runtimes, build/packaging/CI tooling, auth/crypto/networking, or installers).
 
 Keep `trustPolicy: no-downgrade` and `blockExoticSubdeps: true` enabled even during urgent fixes. If an approved security advisory requires a narrow cooldown bypass, pin it to the exact fixed version with an inline expiry comment and prune it once the version clears `minimumReleaseAge`:
 

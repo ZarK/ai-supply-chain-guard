@@ -7,8 +7,8 @@ Use this reference when a task touches a specific package manager, lockfile, pro
 1. Detect manifests, lockfiles, toolchain pins, workspaces, and CI install commands.
 2. Use frozen or locked install modes for existing dependencies.
 3. Disable dependency lifecycle scripts by default when installing or refreshing dependencies.
-4. Before adding or upgrading, query registry metadata and advisory databases for exact artifact upload time and digest, full version timeline (quiescence and superseding patches), open OSV/GHSA/NVD advisories, deprecation/yanked/abandoned status, adoption signal, source repository, integrity, signatures, and provenance.
-5. Apply the three-path Post-Bake Health decision rules from `SKILL.md`: hold/defer routine upgrades at the current locked version when the target track tip is still baking or churning rather than stepping backward onto a superseded intermediate release; for security advisories, assess reachability first, defer unreachable dev-only churn, or verify provenance and `v_old..v_fixed` diffs and request a dated cooldown exception (without auto-merging in unattended PR/issue workflows) rather than settling on a still-vulnerable version; for new dependencies, select only a settled tip passing all five Post-Bake Health checks.
+4. Before adding or upgrading, query registry metadata and advisory databases for exact artifact upload time and digest, full same-track version timeline (checking both candidate age and `lifespan_as_tip = t(V_next) - t(V)` rather than blindly failing whenever `V != latest_patch`), open OSV/GHSA/NVD advisories, deprecation/yanked/abandoned status, adoption signal, source repository, integrity, signatures, and provenance.
+5. Apply the three-path Post-Bake Health decision rules from `SKILL.md`: on routine upgrades, select the newest candidate on the target `major.minor` track passing all five checks (either the current settled tip under Check #2(a) or a release that stood un-patched as tip for >= 5 days / >= 7 days for high-risk before routine non-security/non-regression cadence moved on under Check #2(b)) and hold/defer rather than adopting rapid-hotfixed or regression/security-superseded releases; for security advisories, assess reachability first, defer unreachable dev-only churn, or verify provenance and `v_old..v_fixed` diffs and request a dated cooldown exception (without auto-merging in unattended PR/issue workflows) rather than settling on a still-vulnerable version; for new dependencies, select the newest release passing all five Post-Bake Health checks.
 6. Use native age gates, script approvals, trust policy (`trustPolicy: no-downgrade`), and provenance checks where the pinned package-manager version supports them; unpack and diff the exact artifact in a disposable directory with scripts disabled when adoption or provenance is low; prune expired cooldown-bypass entries.
 7. Review lockfile diffs for unexpected transitive additions, source changes, Git/tarball URLs, script-bearing packages, and registry changes.
 8. Review dependency-controlled execution and influence surfaces that are new, changed, generated, or about to run or be read, including lifecycle scripts, import/bootstrap hooks, CI commands, generated files, nested manifests, and agent/editor/tool configuration.
@@ -28,14 +28,39 @@ Safe existing installs:
 
 Before adding packages:
 
-- Query npm metadata for exact artifact age, release timeline quiescence, deprecation status, provenance, and OSV advisories before install:
+- Query npm metadata for exact artifact age, survived bake window (`lifespan_as_tip_days = t(V_next) - t(V)`), recent same-track patch churn, deprecation status, provenance, and OSV advisories before install:
 
 ```sh
-# Release timeline and dist-tags (verify candidate age and track quiescence)
-npm view <pkg> time dist-tags --json
+# Run pipe commands with set -euo pipefail (and construct OSV JSON with jq -n --arg in scripts)
+# Candidate exact age, survived bake window (lifespan_as_tip_days), 5-day churn, and newer same-track patches
+npm view "<pkg>" time dist-tags --json | jq --arg cand "<version>" '
+  def parse_ts: sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601;
+  def semver: capture("^(?<maj>[0-9]+)\\.(?<min>[0-9]+)\\.(?<pat>[0-9]+)$") | {maj: (.maj|tonumber), min: (.min|tonumber), pat: (.pat|tonumber)};
+  ($cand | semver) as $c |
+  ([ .time | to_entries[]
+     | select(.value | type == "string")
+     | (.key | try semver catch null) as $v
+     | select($v != null and $v.maj == $c.maj and $v.min == $c.min)
+     | {version: .key, pat: $v.pat, published: .value, ts: (.value | parse_ts)}
+   ] | sort_by(.pat)) as $track |
+  ($track | map(select(.version == $cand)) | first // error("candidate not found")) as $self |
+  ($track | map(select(.pat > $c.pat))) as $newer |
+  (if ($newer | length) > 0 then ($newer | min_by(.ts)) else null end) as $next |
+  {
+    dist_tags: ."dist-tags",
+    candidate: $cand,
+    published: $self.published,
+    age_days: (((now - $self.ts) / 86400 * 100 | floor) / 100),
+    is_track_tip: ($newer | length == 0),
+    next_patch: ($next.version // null),
+    lifespan_as_tip_days: (if $next then ((($next.ts - $self.ts) / 86400 * 100 | floor) / 100) else null end),
+    recent_track_patches_5d: ($track | map(select((now - .ts) < 432000)) | map(.version)),
+    newer_patches: ($newer | map({version, published, age_days: (((now - .ts) / 86400 * 100 | floor) / 100)}))
+  }
+'
 
 # Exact candidate deprecation status, tarball, integrity, attestations, repository, maintainers, and lifecycle scripts
-npm view <pkg>@<version> deprecated dist.tarball dist.integrity dist.attestations repository maintainers scripts --json
+npm view "<pkg>@<version>" deprecated dist.tarball dist.integrity dist.attestations repository maintainers scripts --json
 
 # Registry provenance attestations (URL-encode '/' as '%2F' for scoped packages)
 curl -fsSL --proto '=https' --proto-redir '=https' -- "https://registry.npmjs.org/-/npm/v1/attestations/<pkg>@<version>"
@@ -65,6 +90,7 @@ tmp="$(mktemp -d)" && (
 # diff -ru --no-dereference "$prev_unpacked" "$tmp/unpacked"
 ```
 
+- Interpret the npm timeline output under `SKILL.md` Checks #1 and #2: require `age_days >= 7` (`>= 14` for high-risk). The candidate passes Check #2 if either `is_track_tip == true` with no 5-day multi-patch hotfix churn in `recent_track_patches_5d`, or `lifespan_as_tip_days >= 5` (`>= 7` for high-risk), no patch in `newer_patches` already clears all five Post-Bake Health checks, and OSV/GHSA/NVD plus `V..tip` changelogs and source/commit diffs confirm the newer still-baking patches are routine maintenance rather than a security or consumer-affecting regression fix.
 - Install exact versions only, for example `npm install --save-exact --ignore-scripts <pkg>@<version>`.
 - Use native package-age gates where available: npm `min-release-age` (CLI 11.10.0+), pnpm `minimumReleaseAge`, Yarn `npmMinimalAgeGate`, Bun `minimumReleaseAge`, and Deno `minimumDependencyAge` / `--minimum-dependency-age`.
 - Use native script approval where available: npm 12+ `allowScripts` / `npm approve-scripts`, pnpm `approve-builds` / `allowBuilds`, Deno `approve-scripts`, Yarn `enableScripts: false` plus per-package `dependenciesMeta`, and Bun `trustedDependencies` after review. On npm 12+, also review `allow-git` and `allow-remote`. Do not set them to `all` to make CI pass.
@@ -92,19 +118,51 @@ Safe existing installs:
 
 Before adding packages:
 
-- Query PyPI JSON metadata for the full release timeline (quiescence), each selected file's `upload_time_iso_8601`, file hashes, `yanked` status, PEP 740 provenance when published, and OSV advisories. A later wheel on an old version is a new artifact:
+- Query PyPI JSON metadata for per-file `upload_time_iso_8601` (exact artifact age), same-track survived bake window (`lifespan_as_tip_days = t(V_next) - t(V)`), recent 5-day patch churn, file hashes, `yanked` status, PEP 740 provenance when published, and OSV advisories. A later wheel on an old version is a new artifact:
 
 ```sh
-# Run curl|jq pipelines with set -o pipefail (and construct OSV JSON with jq -n --arg in scripts)
-# Full release timeline, per-file upload_time_iso_8601, yanked status, and SHA-256 digests
-curl -fsSL --proto '=https' --proto-redir '=https' -- "https://pypi.org/pypi/<pkg>/json" | jq '{
-  latest: .info.version,
-  yanked: .info.yanked,
-  releases: (.releases | to_entries | map({
-    version: .key,
-    files: (.value | map({filename, upload_time_iso_8601, yanked, yanked_reason, sha256: .digests.sha256}))
-  }))
-}'
+# Run curl|jq pipelines with set -euo pipefail (and construct OSV JSON with jq -n --arg in scripts)
+# Exact per-file age, survived bake window (lifespan_as_tip_days), yanked status, and SHA-256 digests
+# Covers standard X.Y(.Z) tracks; inspect .releases directly for .post or 4-part PEP 440 versions
+curl -fsSL --proto '=https' --proto-redir '=https' -- "https://pypi.org/pypi/<pkg>/json" | jq --arg cand "<version>" '
+  def parse_ts: sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601;
+  def ver: capture("^(?<maj>[0-9]+)\\.(?<min>[0-9]+)(?:\\.(?<pat>[0-9]+))?$") | {maj: (.maj|tonumber), min: (.min|tonumber), pat: ((.pat // "0")|tonumber)};
+  ($cand | ver) as $c |
+  ([ .releases | to_entries[]
+     | select((.value | length) > 0)
+     | (.key | try ver catch null) as $v
+     | select($v != null and $v.maj == $c.maj and $v.min == $c.min)
+     | {
+         version: .key,
+         pat: $v.pat,
+         first_ts: (.value | map(.upload_time_iso_8601 | parse_ts) | min),
+         any_yanked: (.value | any(.yanked)),
+         files: (.value | map({
+           filename,
+           upload_time_iso_8601,
+           file_age_days: (((now - (.upload_time_iso_8601 | parse_ts)) / 86400 * 100 | floor) / 100),
+           yanked,
+           yanked_reason,
+           sha256: .digests.sha256
+         }))
+       }
+   ] | sort_by(.pat)) as $track |
+  ($track | map(select(.version == $cand)) | first // error("candidate not found or has no files")) as $self |
+  ($track | map(select(.pat > $c.pat))) as $newer |
+  (if ($newer | length) > 0 then ($newer | min_by(.first_ts)) else null end) as $next |
+  {
+    latest: .info.version,
+    latest_yanked: .info.yanked,
+    candidate: $cand,
+    candidate_any_yanked: $self.any_yanked,
+    is_track_tip: ($newer | length == 0),
+    next_patch: ($next.version // null),
+    lifespan_as_tip_days: (if $next then ((($next.first_ts - $self.first_ts) / 86400 * 100 | floor) / 100) else null end),
+    recent_track_patches_5d: ($track | map(select((now - .first_ts) < 432000)) | map(.version)),
+    files: $self.files,
+    newer_patches: ($newer | map({version, any_yanked, age_days: (((now - .first_ts) / 86400 * 100 | floor) / 100)}))
+  }
+'
 
 # PEP 740 provenance attestation for a specific file (when published)
 curl -fsSL --proto '=https' --proto-redir '=https' -- "https://pypi.org/integrity/<pkg>/<version>/<filename>/provenance"
@@ -115,6 +173,7 @@ curl -fsSL --proto '=https' --proto-redir '=https' -X POST -H 'Content-Type: app
   -- https://api.osv.dev/v1/query
 ```
 
+- Interpret the PyPI output under `SKILL.md` Checks #1–#3: verify the exact selected wheel/sdist has `file_age_days >= 7` (`>= 14` for high-risk) and `yanked == false`. The candidate passes Check #2 if either `is_track_tip == true` with no 5-day multi-patch hotfix churn in `recent_track_patches_5d`, or `lifespan_as_tip_days >= 5` (`>= 7` for high-risk), no patch in `newer_patches` already clears all five Post-Bake Health checks, and OSV/GHSA/NVD plus `V..tip` changelogs and source/commit diffs confirm the newer still-baking patches are routine maintenance rather than a security or consumer-affecting regression fix.
 - For low-adoption or unprovenanced Python packages, download the exact wheel (`pip download --no-deps --only-binary=:all: <pkg>==<version>`) into a disposable directory, verify its SHA-256 against PyPI metadata, inspect archive listings (`unzip -Z`) for symlinks or special files, unpack without running build backends, and diff with `--no-dereference` against the previously locked wheel or upstream tag.
 - Pin exact versions with `==` in requirements or exact lock entries.
 - Use uv `exclude-newer` / `exclude-newer-package` where appropriate, and map private indexes explicitly to reduce dependency-confusion risk.
@@ -151,17 +210,40 @@ Safe existing installs:
 
 Before adding crates:
 
-- Query crates.io metadata for the recent versions timeline (quiescence), `created_at`, `yanked` status, `recent_downloads`, repository, owners, checksums, and OSV advisories:
+- Query crates.io metadata for exact artifact age (`created_at`), same-track survived bake window (`lifespan_as_tip_days = t(V_next) - t(V)`), recent 5-day patch churn, `yanked` status, `recent_downloads`, repository, owners, checksums, and OSV advisories:
 
 ```sh
-# Run curl|jq pipelines with set -o pipefail (and construct OSV JSON with jq -n --arg in scripts)
-# Versions timeline, created_at, yanked status, checksums, and adoption signal (include a descriptive User-Agent)
-curl -fsSL --proto '=https' --proto-redir '=https' -A "supply-chain-review" -- "https://crates.io/api/v1/crates/<crate>" | jq '{
-  crate: .crate.id,
-  recent_downloads: .crate.recent_downloads,
-  repository: .crate.repository,
-  versions: (.versions[:10] | map({num, created_at, yanked, checksum, published_by: .published_by.login}))
-}'
+# Run curl|jq pipelines with set -euo pipefail (and construct OSV JSON with jq -n --arg in scripts)
+# Candidate exact age, survived bake window (lifespan_as_tip_days), yanked status, checksum, and adoption signal (include a descriptive User-Agent)
+curl -fsSL --proto '=https' --proto-redir '=https' -A "supply-chain-review" -- "https://crates.io/api/v1/crates/<crate>" | jq --arg cand "<version>" '
+  def parse_ts: sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601;
+  def semver: capture("^(?<maj>[0-9]+)\\.(?<min>[0-9]+)\\.(?<pat>[0-9]+)$") | {maj: (.maj|tonumber), min: (.min|tonumber), pat: (.pat|tonumber)};
+  ($cand | semver) as $c |
+  ([ .versions[]
+     | (.num | try semver catch null) as $v
+     | select($v != null and $v.maj == $c.maj and $v.min == $c.min)
+     | {num, pat: $v.pat, created_at, ts: (.created_at | parse_ts), yanked, checksum, published_by: .published_by.login}
+   ] | sort_by(.pat)) as $track |
+  ($track | map(select(.num == $cand)) | first // error("candidate not found")) as $self |
+  ($track | map(select(.pat > $c.pat))) as $newer |
+  (if ($newer | length) > 0 then ($newer | min_by(.ts)) else null end) as $next |
+  {
+    crate: .crate.id,
+    recent_downloads: .crate.recent_downloads,
+    repository: .crate.repository,
+    candidate: $cand,
+    created_at: $self.created_at,
+    age_days: (((now - $self.ts) / 86400 * 100 | floor) / 100),
+    yanked: $self.yanked,
+    checksum: $self.checksum,
+    published_by: $self.published_by,
+    is_track_tip: ($newer | length == 0),
+    next_patch: ($next.num // null),
+    lifespan_as_tip_days: (if $next then ((($next.ts - $self.ts) / 86400 * 100 | floor) / 100) else null end),
+    recent_track_patches_5d: ($track | map(select((now - .ts) < 432000)) | map(.num)),
+    newer_patches: ($newer | map({num, created_at, yanked, age_days: (((now - .ts) / 86400 * 100 | floor) / 100)}))
+  }
+'
 
 # OSV advisory query for the exact candidate version
 curl -fsSL --proto '=https' --proto-redir '=https' -X POST -H 'Content-Type: application/json' \
@@ -169,6 +251,7 @@ curl -fsSL --proto '=https' --proto-redir '=https' -X POST -H 'Content-Type: app
   -- https://api.osv.dev/v1/query
 ```
 
+- Interpret the crates.io output under `SKILL.md` Checks #1–#3: require `age_days >= 7` (`>= 14` for high-risk, including crates with `build.rs`, proc macros, or native links) and `yanked == false`. The candidate passes Check #2 if either `is_track_tip == true` with no 5-day multi-patch hotfix churn in `recent_track_patches_5d`, or `lifespan_as_tip_days >= 5` (`>= 7` for high-risk), no patch in `newer_patches` already clears all five Post-Bake Health checks, and OSV/GHSA/NVD plus `V..tip` changelogs and source/commit diffs confirm the newer still-baking patches are routine maintenance rather than a security or consumer-affecting regression fix.
 - For low-adoption crates or crates with `build.rs` or proc macros, fetch the `.crate` archive into a disposable directory, verify its SHA-256 checksum against crates.io metadata, inspect archive entries (`tar -tvzf`) for unexpected symlinks or special files, unpack it without running Cargo builds, and diff with `--no-dereference` against the previously locked crate or upstream tag.
 - Pin exact versions where risk is high and inspect feature expansion, source changes, checksums, and Git dependencies.
 - Treat `build.rs`, proc macros, native linking, and downloaded binaries as high risk.
@@ -242,10 +325,10 @@ Detect: `.github/workflows/`, GitLab CI config, CircleCI config, Buildkite pipel
 
 Safe defaults:
 
-- Pin third-party actions and reusable workflows to immutable commit SHAs where the platform supports it. Verify tag-to-SHA resolution, default-branch ancestry, release timeline quiescence, and exact tree diffs before updating a pinned action:
+- Pin third-party actions and reusable workflows to immutable commit SHAs where the platform supports it. Verify tag-to-SHA resolution, default-branch ancestry, release timeline stability (exact release/asset age, survived bake window before routine follow-up releases, and absence of rapid hotfix churn), and exact tree diffs before updating a pinned action:
 
 ```sh
-# Check release timeline, hotfix churn, and asset upload timestamps
+# Check release timeline, survived bake window, hotfix churn, and asset upload timestamps
 gh api "repos/<owner>/<repo>/releases?per_page=10" \
   --jq '.[] | {tag_name, published_at, prerelease, draft, assets: [.assets[] | {name, updated_at, digest}]}'
 
@@ -319,7 +402,7 @@ When the advisory is a vendor framework or application security release:
 
 - Identify affected major lines, exact fixed versions, and reachability/blast radius.
 - Review application-config impact such as auth, middleware, and defaults.
-- Defer unreachable or low-risk dev-only churn until the settled patched tip clears Age and Quiescence; for reachable risk with no age-compliant clean fix, use the dated cooldown-exception path in `SKILL.md` with provenance/diff review and user or verified maintainer approval.
+- Defer unreachable or low-risk dev-only churn until a clean patched candidate clears Exact Artifact Age and Survived Bake Window / Track Stability; for reachable risk with no age-compliant clean fix, use the dated cooldown-exception path in `SKILL.md` with provenance/diff review and user or verified maintainer approval.
 - Do not run a package-malware indicator hunt as the primary response.
 
 ## Containers and OS packages

@@ -46,7 +46,7 @@ Canonical surface names from `SKILL.md` map to these sections:
 - Privileged release jobs restoring caches or artifacts created by pull request workflows.
 - Package-manager-native warnings about blocked young versions, unreviewed build scripts, trust downgrades, ignored builds, or exotic sources.
 - Growing, un-annotated, or expired age-gate bypass entries (`minimumReleaseAgeExclude`, `exclude-newer-package`, `npmPreapprovedPackages`, or equivalent) lacking `# expires: YYYY-MM-DD (<advisory-id>)` comments or left in place after the pinned version cleared the global age gate.
-- Mid-churn or already-superseded intermediate versions adopted without track-quiescence checks (such as upgrading into `X.Y.Z` after `X.Y.(Z+1)` was already published to fix bugs or security issues, or stepping backward onto a version that still carries an open advisory, deprecation, or yank flag).
+- Rapid-hotfixed, regression/security-superseded, or stale intermediate versions adopted without survived-bake and track-stability checks (such as upgrading into `X.Y.Z` when `X.Y.(Z+1)` replaced it in `< 5 days` / `< 7 days` for high-risk, when a newer patch fixes a security issue or consumer-affecting regression, when a newer patch already clears all five Post-Bake Health checks, or when the candidate still carries an open advisory, deprecation, or yank flag).
 - Unreviewed updates to low-adoption or unprovenanced packages approved solely on calendar age without unpacking and diffing the exact artifact.
 - Script-approval bypass lists growing without documented review.
 

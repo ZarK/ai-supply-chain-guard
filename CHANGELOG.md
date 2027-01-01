@@ -4,6 +4,10 @@ This project uses Git tags and GitHub releases as the source of truth for releas
 
 ## Unreleased
 
+- Replace the rigid un-superseded-tip rule in Post-Bake Health Check #2 with **Survived bake window and track stability** to eliminate livelock on fast-moving active upstreams: pass the newest qualifying version on the target `major.minor` track when it is either (a) the current settled tip with no 5-day multi-patch hotfix churn, or (b) a release older than the age gate that stood un-patched as tip for at least 5 full days (7 full days for high-risk dependencies) before routine maintenance moved on, with OSV/GHSA/NVD and changelog/diff confirmation that newer still-baking patches do not fix a security issue or consumer-affecting regression; continue holding rapid-hotfixed (`< 5 days`, `< 7 days` for high-risk), regression/security-superseded, and stale intermediate candidates.
+- Clarify risk-tiered package-manager and dependency-bot cooldown configuration to prevent livelock: projects enforcing disabled lifecycle scripts (`ignore-scripts=true` and `strictDepBuilds: true` or equivalents) can pair a 7-day mechanical floor with a 14-day CI/review gate on high-risk surfaces, or keep a 14-day mechanical floor paired with Check #2(b) survived-bake evaluation.
+- Update read-only npm, PyPI, and crates.io verification recipes in `ecosystem-playbooks.md` to compute `lifespan_as_tip_days` (`t(V_next) - t(V)`), candidate artifact age, recent 5-day same-track patch churn, and newer same-track patch ages with fail-closed timestamp parsing and shell safety hardening.
+
 ## v2.0.0 - 2027-01-01
 
 - Breaking behavioral update to age-gated resolution: replace unconditional fallback to older package versions with **Post-Bake Health and Quiescence** checks (exact artifact age, un-superseded track tip with no active hotfix churn, zero open OSV/GHSA/NVD advisories and not deprecated or yanked, provenance continuity with no trust downgrade, and unpacked artifact diffing when community adoption or provenance is low).
