@@ -97,8 +97,8 @@ The skill tells an agent to:
 
 - prefer no new dependency when existing code is enough
 - pin exact versions and preserve lockfiles
-- enforce Post-Bake Health and Quiescence on candidate releases (exact artifact age, un-superseded quiescent track tip, zero open advisories or deprecation/yank status, no provenance downgrade, and unpacked artifact diffing when adoption or provenance is low)
-- hold routine upgrades while the target track tip is baking or churning instead of stepping backward onto superseded versions, and triage security advisories by reachability with dated, pruned cooldown exceptions
+- enforce Post-Bake Health and track stability on candidate releases (exact artifact age, survived bake window and track stability — current settled tip or stood un-patched as tip for >= 5 days / >= 7 days for high-risk before routine non-security/non-regression cadence moved on — zero open advisories or deprecation/yank status, no provenance downgrade, and unpacked artifact diffing when adoption or provenance is low)
+- select the newest candidate passing all five Post-Bake Health checks on routine upgrades, hold/defer rather than adopting rapid-hotfixed or regression/security-superseded versions, and triage security advisories by reachability with dated, pruned cooldown exceptions
 - disable lifecycle scripts by default
 - treat package-manager commands and project generators as code execution
 - verify signatures, provenance, attestations, repositories, workflows, refs, builders, and artifact digests where supported
@@ -159,7 +159,7 @@ For the deeper tutorial, read [`supply-chain-guard/references/threat-model-and-r
 
 - legitimate package releases that briefly ship malicious versions
 - install-time scripts, source builds, generators, and one-shot CLIs as code execution
-- Post-Bake Health and Quiescence, three-path upgrade decisions, reachability-first advisory triage, and dated cooldown exceptions for urgent security fixes
+- Post-Bake Health and track stability (including survived bake windows that prevent livelock on fast-moving upstreams), three-path upgrade decisions, reachability-first advisory triage, and dated cooldown exceptions for urgent security fixes
 - provenance, trusted publishing, signatures, and attestations as identity/integrity signals rather than malware verdicts
 - GitHub Actions, reusable workflows, cache scopes, artifacts, tags, and release jobs as supply-chain dependencies
 - `pull_request_target`, poisoned caches, mutable action tags, and overbroad OIDC permissions
