@@ -33,13 +33,16 @@ Before adding packages:
 ```sh
 # Run pipe commands with set -euo pipefail (and construct OSV JSON with jq -n --arg in scripts)
 # Candidate exact age, survived bake window (lifespan_as_tip_days), 5-day churn, and newer same-track patches
-npm view "<pkg>" time dist-tags --json | jq --arg cand "<version>" '
+npm view "<pkg>" time dist-tags --json | jq -e --arg cand "<version>" '
   def parse_ts: sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601;
-  def semver: capture("^(?<maj>[0-9]+)\\.(?<min>[0-9]+)\\.(?<pat>[0-9]+)$") | {maj: (.maj|tonumber), min: (.min|tonumber), pat: (.pat|tonumber)};
-  ($cand | semver) as $c |
-  ([ .time | to_entries[]
+  def semver:
+    [capture("^(?<maj>[0-9]+)\\.(?<min>[0-9]+)\\.(?<pat>[0-9]+)(?:\\+[0-9A-Za-z.-]+)?$")]
+    | first
+    | if . == null then null else {maj: (.maj|tonumber), min: (.min|tonumber), pat: (.pat|tonumber)} end;
+  ($cand | semver // error("unsupported candidate version: \($cand)")) as $c |
+  ([ (.time // error("missing time metadata")) | to_entries[]
      | select(.value | type == "string")
-     | (.key | try semver catch null) as $v
+     | (.key | semver) as $v
      | select($v != null and $v.maj == $c.maj and $v.min == $c.min)
      | {version: .key, pat: $v.pat, published: .value, ts: (.value | parse_ts)}
    ] | sort_by(.pat)) as $track |
@@ -122,45 +125,68 @@ Before adding packages:
 
 ```sh
 # Run curl|jq pipelines with set -euo pipefail (and construct OSV JSON with jq -n --arg in scripts)
-# Exact per-file age, survived bake window (lifespan_as_tip_days), yanked status, and SHA-256 digests
-# Covers standard X.Y(.Z) tracks; inspect .releases directly for .post or 4-part PEP 440 versions
-curl -fsSL --proto '=https' --proto-redir '=https' -- "https://pypi.org/pypi/<pkg>/json" | jq --arg cand "<version>" '
+# Exact per-file age and lifespan_as_tip_days, yanked status, and SHA-256 digests
+# Handles X.Y, X.Y.Z, 4-part X.Y.Z.W, and .postN tracks; surfaces other same-minor strings in unparsed_same_minor
+curl -fsSL --proto '=https' --proto-redir '=https' -- "https://pypi.org/pypi/<pkg>/json" | jq -e --arg cand "<version>" '
   def parse_ts: sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601;
-  def ver: capture("^(?<maj>[0-9]+)\\.(?<min>[0-9]+)(?:\\.(?<pat>[0-9]+))?$") | {maj: (.maj|tonumber), min: (.min|tonumber), pat: ((.pat // "0")|tonumber)};
-  ($cand | ver) as $c |
-  ([ .releases | to_entries[]
-     | select((.value | length) > 0)
-     | (.key | try ver catch null) as $v
+  def ver:
+    [capture("^(?<maj>[0-9]+)\\.(?<min>[0-9]+)(?:\\.(?<pat>[0-9]+))?(?:\\.(?<ext>[0-9]+))?(?:\\.post(?<post>[0-9]+))?$")]
+    | first
+    | if . == null then null
+      else {maj: (.maj|tonumber), min: (.min|tonumber), ord: [((.pat // "0")|tonumber), ((.ext // "0")|tonumber), ((.post // "0")|tonumber)]}
+      end;
+  ($cand | ver // error("unsupported candidate version: \($cand)")) as $c |
+  ("\($c.maj).\($c.min)") as $prefix |
+  [ (.releases // error("missing releases metadata")) | to_entries[] | select((.value | length) > 0) ] as $nonempty |
+  ([ $nonempty[]
+     | (.key | ver) as $v
      | select($v != null and $v.maj == $c.maj and $v.min == $c.min)
      | {
          version: .key,
-         pat: $v.pat,
+         ord: $v.ord,
          first_ts: (.value | map(.upload_time_iso_8601 | parse_ts) | min),
+         latest_ts: (.value | map(.upload_time_iso_8601 | parse_ts) | max),
          any_yanked: (.value | any(.yanked)),
-         files: (.value | map({
-           filename,
-           upload_time_iso_8601,
-           file_age_days: (((now - (.upload_time_iso_8601 | parse_ts)) / 86400 * 100 | floor) / 100),
-           yanked,
-           yanked_reason,
-           sha256: .digests.sha256
-         }))
+         raw_files: .value
        }
-   ] | sort_by(.pat)) as $track |
+   ] | sort_by(.ord)) as $track |
+  [ $nonempty[]
+    | select((.key | ver) == null)
+    | select((.key | startswith($prefix + ".")) or (.key | startswith($prefix + "-")))
+    | select((.key | test("(a|b|rc|\\.dev)[0-9]*$")) | not)
+    | .key
+  ] as $unparsed |
   ($track | map(select(.version == $cand)) | first // error("candidate not found or has no files")) as $self |
-  ($track | map(select(.pat > $c.pat))) as $newer |
+  ($track | map(select(.ord > $c.ord))) as $newer |
   (if ($newer | length) > 0 then ($newer | min_by(.first_ts)) else null end) as $next |
   {
     latest: .info.version,
     latest_yanked: .info.yanked,
     candidate: $cand,
     candidate_any_yanked: $self.any_yanked,
-    is_track_tip: ($newer | length == 0),
+    is_track_tip: (($newer | length == 0) and ($unparsed | length == 0)),
     next_patch: ($next.version // null),
-    lifespan_as_tip_days: (if $next then ((($next.first_ts - $self.first_ts) / 86400 * 100 | floor) / 100) else null end),
+    release_lifespan_as_tip_days: (if $next then ((($next.first_ts - $self.first_ts) / 86400 * 100 | floor) / 100) else null end),
     recent_track_patches_5d: ($track | map(select((now - .first_ts) < 432000)) | map(.version)),
-    files: $self.files,
-    newer_patches: ($newer | map({version, any_yanked, age_days: (((now - .first_ts) / 86400 * 100 | floor) / 100)}))
+    unparsed_same_minor: $unparsed,
+    files: ($self.raw_files | map(
+      (.upload_time_iso_8601 | parse_ts) as $fts |
+      {
+        filename,
+        upload_time_iso_8601,
+        file_age_days: (((now - $fts) / 86400 * 100 | floor) / 100),
+        file_lifespan_as_tip_days: (if $next then ((($next.first_ts - $fts) / 86400 * 100 | floor) / 100) else null end),
+        yanked,
+        yanked_reason,
+        sha256: .digests.sha256
+      }
+    )),
+    newer_patches: ($newer | map({
+      version,
+      any_yanked,
+      first_upload_age_days: (((now - .first_ts) / 86400 * 100 | floor) / 100),
+      newest_file_age_days: (((now - .latest_ts) / 86400 * 100 | floor) / 100)
+    }))
   }
 '
 
@@ -173,7 +199,7 @@ curl -fsSL --proto '=https' --proto-redir '=https' -X POST -H 'Content-Type: app
   -- https://api.osv.dev/v1/query
 ```
 
-- Interpret the PyPI output under `SKILL.md` Checks #1–#3: verify the exact selected wheel/sdist has `file_age_days >= 7` (`>= 14` for high-risk) and `yanked == false`. The candidate passes Check #2 if either `is_track_tip == true` with no 5-day multi-patch hotfix churn in `recent_track_patches_5d`, or `lifespan_as_tip_days >= 5` (`>= 7` for high-risk), no patch in `newer_patches` already clears all five Post-Bake Health checks, and OSV/GHSA/NVD plus `V..tip` changelogs and source/commit diffs confirm the newer still-baking patches are routine maintenance rather than a security or consumer-affecting regression fix.
+- Interpret the PyPI output under `SKILL.md` Checks #1–#3: verify the exact selected wheel/sdist has `file_age_days >= 7` (`>= 14` for high-risk) and `yanked == false`, and inspect any entries in `unparsed_same_minor`. The candidate passes Check #2 if either `is_track_tip == true` (requiring empty `newer_patches` and empty `unparsed_same_minor`) with no 5-day multi-patch hotfix churn in `recent_track_patches_5d`, or the selected file has `file_lifespan_as_tip_days >= 5` (`>= 7` for high-risk) alongside `unparsed_same_minor == []`, no patch in `newer_patches` already clears all five Post-Bake Health checks, and OSV/GHSA/NVD plus `V..tip` changelogs and source/commit diffs confirm the newer still-baking patches are routine maintenance rather than a security or consumer-affecting regression fix.
 - For low-adoption or unprovenanced Python packages, download the exact wheel (`pip download --no-deps --only-binary=:all: <pkg>==<version>`) into a disposable directory, verify its SHA-256 against PyPI metadata, inspect archive listings (`unzip -Z`) for symlinks or special files, unpack without running build backends, and diff with `--no-dereference` against the previously locked wheel or upstream tag.
 - Pin exact versions with `==` in requirements or exact lock entries.
 - Use uv `exclude-newer` / `exclude-newer-package` where appropriate, and map private indexes explicitly to reduce dependency-confusion risk.
@@ -215,12 +241,15 @@ Before adding crates:
 ```sh
 # Run curl|jq pipelines with set -euo pipefail (and construct OSV JSON with jq -n --arg in scripts)
 # Candidate exact age, survived bake window (lifespan_as_tip_days), yanked status, checksum, and adoption signal (include a descriptive User-Agent)
-curl -fsSL --proto '=https' --proto-redir '=https' -A "supply-chain-review" -- "https://crates.io/api/v1/crates/<crate>" | jq --arg cand "<version>" '
+curl -fsSL --proto '=https' --proto-redir '=https' -A "supply-chain-review" -- "https://crates.io/api/v1/crates/<crate>" | jq -e --arg cand "<version>" '
   def parse_ts: sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601;
-  def semver: capture("^(?<maj>[0-9]+)\\.(?<min>[0-9]+)\\.(?<pat>[0-9]+)$") | {maj: (.maj|tonumber), min: (.min|tonumber), pat: (.pat|tonumber)};
-  ($cand | semver) as $c |
-  ([ .versions[]
-     | (.num | try semver catch null) as $v
+  def semver:
+    [capture("^(?<maj>[0-9]+)\\.(?<min>[0-9]+)\\.(?<pat>[0-9]+)(?:\\+[0-9A-Za-z.-]+)?$")]
+    | first
+    | if . == null then null else {maj: (.maj|tonumber), min: (.min|tonumber), pat: (.pat|tonumber)} end;
+  ($cand | semver // error("unsupported candidate version: \($cand)")) as $c |
+  ([ (.versions // error("missing versions metadata"))[]
+     | (.num | semver) as $v
      | select($v != null and $v.maj == $c.maj and $v.min == $c.min)
      | {num, pat: $v.pat, created_at, ts: (.created_at | parse_ts), yanked, checksum, published_by: .published_by.login}
    ] | sort_by(.pat)) as $track |
@@ -229,6 +258,8 @@ curl -fsSL --proto '=https' --proto-redir '=https' -A "supply-chain-review" -- "
   (if ($newer | length) > 0 then ($newer | min_by(.ts)) else null end) as $next |
   {
     crate: .crate.id,
+    max_stable_version: .crate.max_stable_version,
+    newest_version: .crate.newest_version,
     recent_downloads: .crate.recent_downloads,
     repository: .crate.repository,
     candidate: $cand,
